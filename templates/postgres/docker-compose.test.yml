@@ -1,0 +1,5 @@
+# Overlay di test: PostgreSQL raggiungibile da tutta la rete sulla porta 5432.
+services:
+  postgres:
+    ports:
+      - "5432:5432"

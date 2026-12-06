@@ -11,11 +11,10 @@ services:
       - max_replication_slots=10
       - -c
       - max_wal_senders=10
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-    ports:
-      - "5432:5432"
+    # POSTGRES_PASSWORD è in postgres.env (permessi 600), non in questo file.
+    # Nessuna porta pubblicata: Odoo e OpenMES usano la rete Docker "stack".
+    # In test l'overlay docker-compose.test.yml apre la 5432.
+    env_file: [./postgres.env]
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:

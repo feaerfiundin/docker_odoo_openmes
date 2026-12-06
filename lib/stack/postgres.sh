@@ -1,16 +1,28 @@
 # shellcheck shell=bash
 # lib/stack/postgres.sh — PostgreSQL 17 condiviso (container stack-postgres).
+#
+# Il container non pubblica porte: Odoo e OpenMES lo raggiungono sulla rete
+# Docker "stack". In test un overlay apre la porta 5432 a tutta la rete.
+# La manutenzione si fa con: docker exec -it stack-postgres psql -U postgres
 
-# Ruoli applicativi: per ognuno viene creato un database con lo stesso nome,
-# di cui il ruolo è proprietario. La password è uguale al nome (solo per test).
-PG_APP_ROLES=(odoo openmes)
+# Ruoli applicativi: per ognuno un database con lo stesso nome, di cui il
+# ruolo è proprietario, e la variabile che ne contiene la password.
+declare -A PG_APP_ROLES=(
+    [odoo]=PG_ODOO_PASSWORD
+    [openmes]=PG_OPENMES_PASSWORD
+)
 
 #######################################
-# Esegue docker compose sul progetto di PostgreSQL.
+# Esegue docker compose sul progetto di PostgreSQL (con l'overlay di test,
+# se presente).
 # Argomenti:
 #   $@ - sottocomando e opzioni di docker compose
 #######################################
-pg_compose() { docker compose -f "$POSTGRES_STACK_DIR/docker-compose.yml" "$@"; }
+pg_compose() {
+    local args
+    mapfile -t args < <(compose_file_args "$POSTGRES_STACK_DIR/docker-compose.yml")
+    docker compose "${args[@]}" "$@"
+}
 
 #######################################
 # Verifica che il container PostgreSQL risulti healthy.
@@ -23,6 +35,7 @@ pg_healthy() {
 
 #######################################
 # Esegue una query SQL come superuser postgres e ne stampa il risultato grezzo.
+# La connessione avviene sul socket locale del container, senza password.
 # Argomenti:
 #   $1  - query SQL
 #   $2… - (facoltativi) altre opzioni di psql, per esempio -d <database>
@@ -35,40 +48,67 @@ pg_query() {
 }
 
 #######################################
-# Genera il compose di PostgreSQL, avvia il container e attende che sia pronto.
-# Poi crea ruoli e database applicativi.
+# Esegue SQL passato su stdin come superuser, fermandosi al primo errore.
+# Lo stdin evita che password e comandi compaiano nella lista dei processi.
+#######################################
+pg_exec_stdin() {
+    docker exec -i "$PG_CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 -q
+}
+
+#######################################
+# Genera compose e file d'ambiente di PostgreSQL, avvia il container e attende
+# che sia pronto. Poi riallinea la password del superuser e crea ruoli e
+# database applicativi. Ripetibile.
 # Globali:
-#   POSTGRES_STACK_DIR, TEMPLATES_DIR, PG_APP_ROLES
+#   POSTGRES_STACK_DIR, TEMPLATES_DIR, PG_APP_ROLES, PG_SUPER_PASSWORD
 #######################################
 setup_postgres() {
-    step "PostgreSQL 17 (container $PG_CONTAINER, porta 5432)"
-    mkdir -p "$POSTGRES_STACK_DIR"
-    render_template "$TEMPLATES_DIR/postgres/docker-compose.yml" "$POSTGRES_STACK_DIR/docker-compose.yml"
-    pg_compose up -d
+    local dir="$POSTGRES_STACK_DIR" tpl="$TEMPLATES_DIR/postgres"
+    step "PostgreSQL 17 (container $PG_CONTAINER$(is_prod && echo ', nessuna porta esposta' || echo ', porta 5432'))"
+    mkdir -p "$dir"
+    render_template "$tpl/docker-compose.yml" "$dir/docker-compose.yml"
+    write_test_overlay "$tpl/docker-compose.test.yml" "$dir/docker-compose.yml"
+    (umask 077; render_template "$tpl/postgres.env" "$dir/postgres.env" PG_SUPER_PASSWORD)
+    pg_compose up -d --remove-orphans
     wait_for "PostgreSQL" pg_healthy
 
-    local role
-    for role in "${PG_APP_ROLES[@]}"; do
-        pg_ensure_role "$role"
+    # POSTGRES_PASSWORD vale solo alla creazione del volume: per un volume
+    # esistente la password del superuser va impostata esplicitamente.
+    pg_set_password postgres "$PG_SUPER_PASSWORD"
+
+    local role pw_var
+    for role in "${!PG_APP_ROLES[@]}"; do
+        pw_var="${PG_APP_ROLES[$role]}"
+        pg_ensure_role "$role" "${!pw_var}"
         pg_ensure_database "$role" "$role"
         ok "database '$role' · utente '$role'"
     done
 }
 
 #######################################
-# Crea un ruolo con login e CREATEDB, o lo riallinea se esiste già.
-# La password viene impostata uguale al nome del ruolo. Ripetibile.
+# Imposta la password di un ruolo esistente.
 # Argomenti:
-#   $1 - nome del ruolo (deve essere un identificatore SQL semplice)
+#   $1 - nome del ruolo
+#   $2 - password (caratteri già validati da load_secrets)
+#######################################
+pg_set_password() {
+    printf "ALTER ROLE %s PASSWORD '%s';\n" "$1" "$2" | pg_exec_stdin
+}
+
+#######################################
+# Crea un ruolo con login e CREATEDB, o lo riallinea se esiste già. Ripetibile.
+# Argomenti:
+#   $1 - nome del ruolo (identificatore SQL semplice)
+#   $2 - password (caratteri già validati da load_secrets)
 #######################################
 pg_ensure_role() {
-    local role="$1"
-    docker exec -i "$PG_CONTAINER" psql -U postgres -v ON_ERROR_STOP=1 -q <<SQL
+    local role="$1" password="$2"
+    pg_exec_stdin <<SQL
 DO \$\$ BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '$role') THEN
-    CREATE ROLE $role LOGIN CREATEDB PASSWORD '$role';
+    CREATE ROLE $role LOGIN CREATEDB PASSWORD '$password';
   ELSE
-    ALTER ROLE $role LOGIN CREATEDB PASSWORD '$role';
+    ALTER ROLE $role LOGIN CREATEDB PASSWORD '$password';
   END IF;
 END \$\$;
 SQL

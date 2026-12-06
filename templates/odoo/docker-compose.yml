@@ -6,14 +6,15 @@ services:
       dockerfile: Dockerfile
     image: ${ODOO_IMAGE}
     container_name: stack-odoo
-    ports:
-      - "${ODOO_PORT}:8069"
+    # Nessuna porta pubblicata: in prod Odoo è raggiungibile solo tramite il
+    # Caddy dello stack (HTTPS); in test l'overlay apre la porta ${ODOO_PORT}.
+    # Moduli e configurazione in sola lettura: Odoo non deve poterli modificare.
     volumes:
       - odoo-data:/var/lib/odoo
-      - ./odoo.conf:/etc/odoo/odoo.conf
-      - ${ODOO_ACTIVE}:/mnt/extra-addons
-      - ${ODOO_REPOS_GIT}:/mnt/repos_git
-      - ${ODOO_REPOS_APPS}:/mnt/repos_apps
+      - ./odoo.conf:/etc/odoo/odoo.conf:ro
+      - ${ODOO_ACTIVE}:/mnt/extra-addons:ro
+      - ${ODOO_REPOS_GIT}:/mnt/repos_git:ro
+      - ${ODOO_REPOS_APPS}:/mnt/repos_apps:ro
     networks: [stack]
     restart: unless-stopped
 volumes:

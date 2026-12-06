@@ -9,7 +9,7 @@ Ambiente di test su una VM Debian con PostgreSQL 17, Odoo 18.0 e OpenMES, gestit
 | `git_repos.sh` | clona e aggiorna repository GitHub a profondità 1 |
 | `import_apps.sh` | importa i moduli Odoo scompattati nella cartella `repos_apps` |
 
-Gli script sono pensati per un ambiente di **test**. Le credenziali sono volutamente semplici e non vanno usate in produzione.
+Gli script hanno due modalità, scelte con `STACK_MODE`: **test** (default), con credenziali semplici e porte aperte per comodità, e **prod**, con password casuali, HTTPS pubblico e servizi non esposti. Vedi [Test e produzione](#test-e-produzione).
 
 ## main.sh — punto di entrata unico
 
@@ -42,6 +42,37 @@ sudo ./main.sh apps [-n] [-s SRC] [-d DST]                                come i
 
 I tre script restano utilizzabili anche direttamente, come descritto nelle sezioni seguenti.
 
+## Test e produzione
+
+| | test (default) | prod |
+|---|---|---|
+| Password | note: `odoo/odoo`, `openmes/openmes`, `postgres/postgres` | casuali (32 caratteri), generate al primo install in `/etc/stack/secrets.env` (root, 600) |
+| Nomi utente admin | `odoo` (Odoo), `openmes` (OpenMES) | `odooadmin`, `mesadmin` (configurabili) |
+| Accesso web | Odoo in HTTP sulla 8069; OpenMES con Caddy e certificato interno su 8080/8443 | un Caddy dello stack su 80/443 con certificati Let's Encrypt per `ODOO_DOMAIN` e `OPENMES_DOMAIN`; HTTP reindirizzato a HTTPS; HSTS |
+| PostgreSQL | porta 5432 aperta | nessuna porta: solo rete Docker interna |
+| MQTT | anonimo, porte 1883 e 9001 (WebSocket) | solo con utente e password (`macchine` per i dispositivi, `openmes` per OpenMES), porta 1883, nessun WebSocket |
+| Master password Odoo | hash pbkdf2 in `odoo.conf` | hash pbkdf2 in `odoo.conf`, `proxy_mode` attivo |
+| Cookie di OpenMES | normali | `secure` (solo HTTPS) |
+| Riepilogo finale | mostra le password | indica solo dove trovarle |
+
+**Installare la produzione.** Su una VM dedicata, con i due domini che puntano al suo IP pubblico e le porte 80 e 443 raggiungibili da Internet:
+
+```
+sudo git clone https://github.com/feaerfiundin/docker_odoo_openmes.git /opt/stack-src
+sudo install -D -m 600 -o root -g root /opt/stack-src/stack.conf.example /etc/stack/stack.conf
+sudo nano /etc/stack/stack.conf          # STACK_MODE=prod, ODOO_DOMAIN, OPENMES_DOMAIN, ACME_EMAIL
+sudo /opt/stack-src/main.sh all -m modules.txt
+sudo /opt/stack-src/main.sh check
+```
+
+- **Repository in una cartella di root.** Gli script girano come root (e `git_repos.sh` anche da cron): se il repository è in una cartella modificabile da un altro utente, quell'utente può ottenere i privilegi di root. In prod lo script lo segnala.
+- **Password.** Al primo install vengono generate in `/etc/stack/secrets.env`; le esecuzioni successive le rileggono. Per cambiarne una si modifica il file e si rilancia l'installazione: PostgreSQL, Odoo e Mosquitto vengono riallineati. L'admin di OpenMES invece viene creato solo al primo avvio, quindi la sua password dopo si cambia dall'interfaccia. Sono ammessi solo lettere, cifre, `.`, `_` e `-`, almeno 16 caratteri, e mai i valori di test.
+- **Configurazione.** `/etc/stack/stack.conf` deve appartenere a root e non essere scrivibile da altri, altrimenti gli script si rifiutano di leggerlo. Le variabili d'ambiente hanno la precedenza sul file.
+- **Modalità bloccata.** La modalità viene registrata alla prima installazione (`/opt/stack/.mode`). Un `install` in test su una VM di produzione viene rifiutato, perché riaprirebbe le porte e rimetterebbe le password note. Per forzare il cambio: `STACK_FORCE_MODE=1`.
+- **MQTT.** Le macchine si collegano a `OPENMES_DOMAIN:1883` con l'utente `macchine`. La connessione non è cifrata: le credenziali viaggiano in chiaro sulla rete tra macchine e VM.
+- **Verifica.** `sudo ./main.sh check` (o `stack.sh check`) controlla permessi dei file con password, password di test o corte, master password di Odoo in chiaro, accesso anonimo a MQTT, porte pubblicate (in prod sono ammesse solo 80, 443 e 1883) e proprietà del repository. In prod viene eseguito anche alla fine dell'installazione.
+- **Firewall.** Le porte pubblicate da Docker scavalcano `ufw`: per questo in prod lo stack pubblica solo 80, 443 e 1883. Per l'SSH della VM resta valido il firewall del sistema o del provider.
+
 ## Struttura del repository
 
 Gli script in radice contengono solo l'interfaccia a riga di comando. La logica è nelle librerie in `lib/`, quindi sulla VM va copiato o clonato **l'intero repository**, non solo i file `.sh`. Gli script trovano `lib/`, `templates/` e `tools/` partendo dal proprio percorso, anche se lanciati tramite un link simbolico.
@@ -60,8 +91,12 @@ lib/
     odoo.sh            configurazione, immagine e avvio di Odoo
     addons.sh          repository OCA e comando addon (sync, list, link, unlink)
     openmes.sh         sorgente, configurazione e avvio di OpenMES
-    control.sh         status, down, riepilogo finale
-templates/             file generati da stack.sh (compose, odoo.conf, Dockerfile, .env, mosquitto.conf)
+    secrets.sh         password e nomi utente (fissi in test, generati in prod)
+    security.sh        modalità, validazione della configurazione di prod, comando check
+    proxy.sh           Caddy dello stack con HTTPS pubblico (solo prod)
+    control.sh         preparazione, status, down, riepilogo finale
+templates/             file generati da stack.sh (compose, overlay *.test.yml solo per il test, odoo.conf, Dockerfile, .env, mosquitto, Caddyfile)
+stack.conf.example     esempio di /etc/stack/stack.conf
 tools/resolve_addons.py  risolutore dei moduli e delle dipendenze usato da addon sync
 ```
 
@@ -76,7 +111,7 @@ Nei template, le variabili nella forma `${NOME}` vengono sostituite da `render_t
 - **OpenMES** compilato dal branch `OPENMES_BRANCH` del repository indicato in `OPENMES_REPO`, con i profili `connectivity` (MQTT).
 - Una cartella `addons` nella home dell'utente di sistema `odoo`, con sottocartelle `repos_git`, `repos_apps` e `active`. Odoo legge solo `active`, che contiene link simbolici ai moduli da caricare.
 
-Credenziali di test: `odoo:odoo` (login admin Odoo, master password `odoo`), `openmes:openmes` (admin OpenMES), `postgres:postgres` (superuser).
+Credenziali in test: `odoo:odoo` (login admin Odoo, master password `odoo`), `openmes:openmes` (admin OpenMES), `postgres:postgres` (superuser). In produzione sono casuali e si trovano in `/etc/stack/secrets.env`.
 
 L'utente di sistema `odoo` non può accedere via SSH (`DenyUsers odoo`) e non ha shell di login.
 
@@ -96,6 +131,7 @@ sudo ./stack.sh addon link <repo>/<mod>  collega un modulo git senza passare dal
 sudo ./stack.sh addon unlink <mod>       rimuove un link
 sudo ./stack.sh status                   stato dei container
 sudo ./stack.sh down                     ferma tutto, dati conservati
+sudo ./stack.sh check                    verifica di sicurezza dell'installazione
 ```
 
 **Variabili d'ambiente** (tutte facoltative)
@@ -106,10 +142,18 @@ sudo ./stack.sh down                     ferma tutto, dati conservati
 | `OPENMES_DIR` | `/opt/openmes` | clone del repository OpenMES |
 | `OPENMES_REPO` | `https://github.com/feaerfiundin/OpenMes.git` | repository da cui compilare OpenMES (default: il fork di `Mes-Open/OpenMes`). Se cambia rispetto alla copia in `OPENMES_DIR`, la copia viene sostituita con un nuovo clone, conservando il `.env` e quindi la `APP_KEY` |
 | `OPENMES_BRANCH` | `develop-it` | branch di `OPENMES_REPO` da compilare (traduzione italiana e sospensione ERP degli ordini). Se cambia rispetto alla copia in `OPENMES_DIR`, la copia viene sostituita come per `OPENMES_REPO` |
-| `OPENMES_HTTP_PORT` | `8080` | porta HTTP di OpenMES |
-| `OPENMES_HTTPS_PORT` | `8443` | porta HTTPS di OpenMES |
+| `STACK_MODE` | `test` | `test` oppure `prod` |
+| `STACK_CONF` | `/etc/stack/stack.conf` | file di configurazione (root, non scrivibile da altri) |
+| `ODOO_DOMAIN`, `OPENMES_DOMAIN` | | solo prod, obbligatori: domini pubblici di Odoo e OpenMES |
+| `ACME_EMAIL` | | solo prod, obbligatorio: indirizzo per gli avvisi di Let's Encrypt |
+| `ODOO_ADMIN_LOGIN` | `odoo` / prod `odooadmin` | login dell'admin di Odoo |
+| `OPENMES_ADMIN_USER`, `OPENMES_ADMIN_EMAIL` | `openmes` / prod `mesadmin` | admin di OpenMES, creato al primo avvio |
+| `MQTT_OPENMES_USER`, `MQTT_DEVICE_USER` | `openmes`, `macchine` | solo prod: utenti MQTT |
+| `SECRETS_FILE` | `/etc/stack/secrets.env` | solo prod: file delle password |
+| `OPENMES_HTTP_PORT` | `8080` | solo test: porta HTTP di OpenMES |
+| `OPENMES_HTTPS_PORT` | `8443` | solo test: porta HTTPS di OpenMES |
 | `ODOO_VERSION` | `18.0` | versione dell'immagine Odoo, usata anche come base dell'immagine derivata |
-| `ODOO_PORT` | `8069` | porta di Odoo |
+| `ODOO_PORT` | `8069` | solo test: porta di Odoo |
 
 I repository OCA clonati all'installazione sono nell'array `OCA_REPOS` in `lib/stack/config.sh` (default: `OCA/web`, `OCA/server-tools`).
 

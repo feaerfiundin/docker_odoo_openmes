@@ -15,7 +15,7 @@ STACK_ROOT="$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" && pwd)"
 source "$STACK_ROOT/lib/common.sh"
 # shellcheck source=lib/stack/config.sh
 source "$STACK_ROOT/lib/stack/config.sh"
-for _module in system postgres odoo addons openmes control; do
+for _module in secrets security system postgres odoo addons openmes proxy control; do
     # shellcheck source=/dev/null
     source "$STACK_ROOT/lib/stack/$_module.sh"
 done
@@ -54,12 +54,20 @@ Tutto insieme
       -n                        non clonare i repository né importare le app: solo stack
 
 Script singoli (stessi argomenti dello script originale)
-  stack <comando>               come stack.sh:      install | addon … | status | down
+  stack <comando>               come stack.sh:      install | addon … | status | down | check
   repos <comando> [opzioni]     come git_repos.sh:  clone | update | install  (-f, -d, -auto)
   apps  [opzioni]               come import_apps.sh: -s SRC -d DST -n
 
+Controllo
+  check                         verifica di sicurezza dell'installazione (come stack.sh check)
+
+Modalità: STACK_MODE=test (default) oppure prod, da ambiente o da /etc/stack/stack.conf
+(esempio: stack.conf.example). In prod servono ODOO_DOMAIN, OPENMES_DOMAIN e ACME_EMAIL;
+le password vengono generate in /etc/stack/secrets.env.
+
 Esempi
   sudo $1 all -m modules.txt
+  sudo STACK_MODE=prod $1 all -m modules.txt    (meglio: STACK_MODE=prod in /etc/stack/stack.conf)
   sudo $1 repos update -f repos.txt
   sudo $1 apps -n
   sudo $1 stack addon sync
@@ -131,7 +139,7 @@ all_apps() {
 #   2. repository di repos.txt in repos_git
 #   3. app scompattate in repos_apps
 #   4. Odoo, lista dei moduli e sync (una sola volta, con tutti i moduli presenti)
-#   5. OpenMES e riepilogo
+#   5. OpenMES, Caddy (solo prod), riepilogo e verifica di sicurezza (solo prod)
 # Ripetibile come `stack install`.
 # Argomenti:
 #   $1  - percorso con cui è stato lanciato lo script (per il riepilogo)
@@ -167,7 +175,9 @@ run_all() {
         modules="$(realpath "$modules")"
     fi
 
+    stack_preflight
     install_base
+    load_secrets
     setup_odoo_user
     ensure_network
     setup_postgres
@@ -180,7 +190,8 @@ run_all() {
     [ -z "$modules" ] || install_module_list "$modules"
     sync_addons
     setup_openmes
-    stack_summary "$self"
+    setup_proxy
+    stack_finish "$self"
 }
 
 #######################################
@@ -188,7 +199,7 @@ run_all() {
 # apps passano gli argomenti allo script originale, così il comportamento
 # resta identico a quello dell'uso diretto.
 # Argomenti:
-#   $1  - gruppo: all | stack | repos | apps | help
+#   $1  - gruppo: all | stack | repos | apps | check | help
 #   $2… - argomenti del gruppo
 #######################################
 main() {
@@ -199,6 +210,7 @@ main() {
         stack) exec "$STACK_ROOT/stack.sh" "$@" ;;
         repos) exec "$STACK_ROOT/git_repos.sh" "$@" ;;
         apps)  exec "$STACK_ROOT/import_apps.sh" "$@" ;;
+        check) require_root; security_check ;;
         help|-h|--help) usage "$0" ;;
         *) usage "$0"; exit 1 ;;
     esac

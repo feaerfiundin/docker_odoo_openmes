@@ -237,7 +237,8 @@ run_list() {
 
 #######################################
 # `install -auto yes`: scrive il cron settimanale (domenica alle 03:00) che
-# esegue `update` con lo stesso file e la stessa cartella.
+# esegue `update` con lo stesso file e la stessa cartella. Avvisa se lo
+# script è modificabile da utenti non root, perché il cron gira come root.
 # Globali:
 #   SELF, OWNER, CRON_FILE, LOG_FILE
 # Argomenti:
@@ -248,6 +249,11 @@ install_cron() {
     local file="$1" dest="$2"
     [ -f "$file" ] || die "file non trovato: $file"
     local cmd="$SELF update -f $(realpath "$file") -d $dest"
+    # Il cron gira come root: chi può modificare lo script ottiene root.
+    if [ "$(stat -c '%u' "$SELF")" != 0 ] || [ "$(stat -c '%u' "$(dirname "$SELF")")" != 0 ] \
+        || [ -n "$(find "$SELF" "$(dirname "$SELF")" -maxdepth 0 -perm /022)" ]; then
+        warn "il cron eseguirà come root $SELF, che è modificabile da utenti non root: sposta il repository in una cartella di root (es. /opt/stack-src)"
+    fi
     mkdir -p "$(dirname "$CRON_FILE")"
     cat > "$CRON_FILE" <<EOF
 # git_repos: aggiornamento settimanale dei repository (domenica 03:00). Generato da git_repos.sh

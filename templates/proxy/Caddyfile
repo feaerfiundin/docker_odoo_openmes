@@ -1,0 +1,33 @@
+# Caddy dello stack (produzione). Generato da stack.sh.
+# HTTPS con certificati Let's Encrypt automatici per i due domini; le richieste
+# HTTP vengono reindirizzate a HTTPS.
+{
+	email ${ACME_EMAIL}
+}
+
+(sicurezza) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}
+
+${ODOO_DOMAIN} {
+	import sicurezza
+	# Odoo 18 con workers = 0: HTTP e websocket sulla stessa porta 8069.
+	reverse_proxy stack-odoo:8069
+}
+
+${OPENMES_DOMAIN} {
+	import sicurezza
+	# Reverb (WebSocket in tempo reale), come nel Caddyfile di OpenMES.
+	handle /app/* {
+		reverse_proxy openmes-reverb:8080
+	}
+	handle {
+		reverse_proxy openmes-backend:8000
+	}
+}

@@ -3,18 +3,35 @@
 #
 # L'immagine derivata aggiunge all'immagine ufficiale le librerie Python
 # richieste dai moduli collegati (requirements.txt, generato da `addon sync`).
+# Il container non pubblica porte: in prod si raggiunge tramite il Caddy dello
+# stack, in test un overlay apre la porta ODOO_PORT.
 
 #######################################
-# Esegue docker compose sul progetto di Odoo.
+# Esegue docker compose sul progetto di Odoo (con l'overlay di test, se presente).
 # Argomenti:
 #   $@ - sottocomando e opzioni di docker compose
 #######################################
-odoo_compose() { docker compose -f "$ODOO_STACK_DIR/docker-compose.yml" "$@"; }
+odoo_compose() {
+    local args
+    mapfile -t args < <(compose_file_args "$ODOO_STACK_DIR/docker-compose.yml")
+    docker compose "${args[@]}" "$@"
+}
 
 #######################################
 # Riavvia il container Odoo, per fargli rileggere i moduli in active.
 #######################################
 restart_odoo() { docker restart "$ODOO_CONTAINER" >/dev/null; }
+
+#######################################
+# Verifica che Odoo risponda, interrogandolo dall'interno del container: così
+# funziona anche quando nessuna porta è pubblicata.
+# Ritorna:
+#   0 se la pagina di login risponde, diverso da 0 altrimenti
+#######################################
+odoo_http_ok() {
+    docker exec "$ODOO_CONTAINER" python3 -c \
+        "import urllib.request; urllib.request.urlopen('http://localhost:8069/web/login', timeout=5)"
+}
 
 #######################################
 # Verifica se il database odoo è già inizializzato (modulo base installato).
@@ -52,22 +69,62 @@ for d in sorted(os.listdir(a.__path__[0])):
 ensure_core_list() { [ -s "$ODOO_CORE_LIST" ] || write_core_list; }
 
 #######################################
-# Genera odoo.conf, Dockerfile e docker-compose.yml dai template.
-# requirements.txt viene creato vuoto solo se non esiste, perché lo
-# aggiorna `addon sync`.
+# Calcola l'hash pbkdf2-sha512 della master password di Odoo, nel formato che
+# Odoo accetta per admin_passwd. Così la password in chiaro non finisce in
+# odoo.conf. L'hash viene calcolato con la libreria passlib dell'immagine Odoo
+# e la password passa su stdin, non sulla riga di comando.
+# Globali:
+#   ODOO_BASE_IMAGE, ODOO_MASTER_PASSWORD
+# Output:
+#   l'hash su stdout
+#######################################
+odoo_master_hash() {
+    printf '%s' "$ODOO_MASTER_PASSWORD" | docker run --rm -i --entrypoint python3 "$ODOO_BASE_IMAGE" -c \
+        'import sys
+from passlib.context import CryptContext
+print(CryptContext(schemes=["pbkdf2_sha512"]).hash(sys.stdin.read()))'
+}
+
+#######################################
+# Restituisce il GID dell'utente con cui gira Odoo nell'immagine, per rendere
+# odoo.conf leggibile dal container ma non da tutti.
+# Output:
+#   il GID su stdout
+#######################################
+odoo_container_gid() {
+    docker run --rm --entrypoint id "$ODOO_BASE_IMAGE" -g
+}
+
+#######################################
+# Genera odoo.conf, Dockerfile, docker-compose.yml e l'overlay di test.
+# odoo.conf contiene la password del database e l'hash della master password:
+# appartiene a root, gruppo dell'utente del container, permessi 640.
+# requirements.txt viene creato vuoto solo se non esiste, perché lo aggiorna
+# `addon sync`.
 # Globali:
 #   ODOO_STACK_DIR, TEMPLATES_DIR e le variabili usate nei template
 #######################################
 write_odoo_config() {
     local dir="$ODOO_STACK_DIR" tpl="$TEMPLATES_DIR/odoo"
+    local ODOO_MASTER_HASH ODOO_PROXY_MODE gid
     mkdir -p "$dir"
     [ -f "$dir/requirements.txt" ] || : > "$dir/requirements.txt"
-    render_template "$tpl/odoo.conf" "$dir/odoo.conf"
+
+    ODOO_MASTER_HASH="$(odoo_master_hash)" || die "impossibile calcolare l'hash della master password"
+    [[ "$ODOO_MASTER_HASH" == '$pbkdf2-sha512$'* ]] || die "hash della master password non valido"
+    if is_prod; then ODOO_PROXY_MODE=True; else ODOO_PROXY_MODE=False; fi
+    gid="$(odoo_container_gid)" || die "impossibile leggere il gruppo dell'utente Odoo nell'immagine"
+    (umask 077; render_template "$tpl/odoo.conf" "$dir/odoo.conf" \
+        PG_ODOO_PASSWORD ODOO_MASTER_HASH ODOO_PROXY_MODE)
+    chown "root:$gid" "$dir/odoo.conf"
+    chmod 640 "$dir/odoo.conf"
+
     render_template "$tpl/Dockerfile" "$dir/Dockerfile" ODOO_BASE_IMAGE
     # Le cartelle dei moduli sono montate con il loro nome: così i link relativi
     # ../repos_git/... in active funzionano anche dentro il container.
     render_template "$tpl/docker-compose.yml" "$dir/docker-compose.yml" \
         ODOO_IMAGE ODOO_PORT ODOO_ACTIVE ODOO_REPOS_GIT ODOO_REPOS_APPS
+    write_test_overlay "$tpl/docker-compose.test.yml" "$dir/docker-compose.yml" ODOO_PORT
 }
 
 #######################################
@@ -75,10 +132,10 @@ write_odoo_config() {
 # database alla prima esecuzione, credenziali admin, avvio del container.
 # Ripetibile.
 # Globali:
-#   ODOO_VERSION, ODOO_PORT, ODOO_CONTAINER
+#   ODOO_VERSION, ODOO_CONTAINER, ODOO_ADMIN_LOGIN, ODOO_ADMIN_PASSWORD
 #######################################
 setup_odoo() {
-    step "Odoo $ODOO_VERSION (container $ODOO_CONTAINER, porta $ODOO_PORT)"
+    step "Odoo $ODOO_VERSION (container $ODOO_CONTAINER$(is_prod && echo ', dietro Caddy' || echo ", porta $ODOO_PORT"))"
     write_odoo_config
     ensure_core_list
     odoo_compose build
@@ -86,17 +143,18 @@ setup_odoo() {
         step "Creazione schema Odoo (modulo base)"
         odoo_compose run --rm --no-deps odoo odoo -d odoo -i base --without-demo=all --stop-after-init
     fi
-    set_odoo_admin_credentials odoo odoo
-    odoo_compose up -d
-    wait_for "Odoo" http_ok "http://localhost:${ODOO_PORT}/web/login"
+    set_odoo_admin_credentials "$ODOO_ADMIN_LOGIN" "$ODOO_ADMIN_PASSWORD"
+    odoo_compose up -d --remove-orphans
+    wait_for "Odoo" odoo_http_ok
 }
 
 #######################################
 # Imposta login e password dell'utente admin di Odoo tramite odoo shell.
-# Ripetibile.
+# Lo script passa su stdin, quindi la password non compare nella lista dei
+# processi. Ripetibile: riporta sempre l'admin ai valori configurati.
 # Argomenti:
-#   $1 - login
-#   $2 - password
+#   $1 - login (validato da load_secrets)
+#   $2 - password (validata da load_secrets)
 #######################################
 set_odoo_admin_credentials() {
     local login="$1" password="$2"

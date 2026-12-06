@@ -6,12 +6,26 @@
 # "connectivity" (listener MQTT e broker Mosquitto di test).
 
 #######################################
-# Esegue docker compose sul progetto OpenMES con il compose dello stack.
+# Esegue docker compose sul progetto OpenMES con il compose dello stack (e
+# l'overlay di test, se presente).
 # Argomenti:
 #   $@ - sottocomando e opzioni di docker compose
 #######################################
 openmes_compose() {
-    docker compose --project-directory "$OPENMES_DIR" -f "$OPENMES_DIR/docker-compose.stack.yml" "$@"
+    local args
+    mapfile -t args < <(compose_file_args "$OPENMES_DIR/docker-compose.stack.yml")
+    docker compose --project-directory "$OPENMES_DIR" "${args[@]}" "$@"
+}
+
+#######################################
+# Verifica che il backend di OpenMES risponda, interrogandolo dall'interno del
+# container: così funziona anche quando nessuna porta è pubblicata.
+# Ritorna:
+#   0 se la pagina di login risponde, diverso da 0 altrimenti
+#######################################
+openmes_http_ok() {
+    docker exec "$OPENMES_BACKEND_CONTAINER" php -r \
+        'exit(@file_get_contents("http://localhost:8000/login") === false ? 1 : 0);'
 }
 
 #######################################
@@ -120,47 +134,115 @@ replace_openmes_source() {
 }
 
 #######################################
+# Legge il valore di una chiave dal .env esistente di OpenMES.
+# Argomenti:
+#   $1 - nome della chiave
+# Output:
+#   il valore su stdout, vuoto se il file o la chiave non esistono
+#######################################
+openmes_env_value() {
+    [ -f "$OPENMES_DIR/.env" ] || return 0
+    sed -n "s/^$1=//p" "$OPENMES_DIR/.env" | tail -n1
+}
+
+#######################################
 # Restituisce la APP_KEY di Laravel: quella già presente in .env, oppure una
 # nuova chiave casuale. Una chiave esistente va conservata, perché cambiarla
 # invalida sessioni e dati cifrati.
-# Globali:
-#   OPENMES_DIR
 # Output:
 #   la chiave su stdout, nel formato base64:<...>
 #######################################
 openmes_app_key() {
-    local key=""
-    if [ -f "$OPENMES_DIR/.env" ]; then
-        key="$(grep -E '^APP_KEY=' "$OPENMES_DIR/.env" | cut -d= -f2- || true)"
-    fi
+    local key
+    key="$(openmes_env_value APP_KEY)"
     [ -n "$key" ] || key="base64:$(head -c32 /dev/urandom | base64 | tr -d '\n')"
     printf '%s\n' "$key"
 }
 
 #######################################
-# Genera .env, la configurazione di Mosquitto e il compose dello stack nella
-# cartella di OpenMES. Il .env ha permessi 600 perché contiene la APP_KEY.
+# Restituisce il segreto di Reverb: quello già presente in .env, oppure uno
+# nuovo casuale. Sostituisce il valore fisso "openmessecret" del repository.
+# Output:
+#   il segreto su stdout
+#######################################
+openmes_reverb_secret() {
+    local secret
+    secret="$(openmes_env_value REVERB_APP_SECRET)"
+    [ -n "$secret" ] || secret="$(generate_secret)"
+    printf '%s\n' "$secret"
+}
+
+#######################################
+# Genera .env, la configurazione di Mosquitto, il compose dello stack e il suo
+# overlay di test nella cartella di OpenMES. Il .env ha permessi 600 perché
+# contiene APP_KEY, password del database, dell'admin e segreto di Reverb.
+# In prod l'URL è https://OPENMES_DOMAIN e i cookie di sessione sono "secure".
 # Globali:
-#   OPENMES_DIR, OPENMES_HTTP_PORT, OPENMES_HTTPS_PORT, TEMPLATES_DIR
+#   OPENMES_DIR, OPENMES_DOMAIN, OPENMES_HTTP_PORT, OPENMES_HTTPS_PORT,
+#   TEMPLATES_DIR e le password caricate da load_secrets
 #######################################
 write_openmes_config() {
     local tpl="$TEMPLATES_DIR/openmes"
-    local OPENMES_APP_KEY
+    local OPENMES_APP_KEY OPENMES_REVERB_SECRET OPENMES_APP_URL OPENMES_STATEFUL_DOMAINS OPENMES_SECURE_COOKIE
     OPENMES_APP_KEY="$(openmes_app_key)"
-    mkdir -p "$OPENMES_DIR/deploy/mosquitto"
-    render_template "$tpl/env" "$OPENMES_DIR/.env" \
-        OPENMES_HTTP_PORT OPENMES_HTTPS_PORT OPENMES_APP_KEY
+    OPENMES_REVERB_SECRET="$(openmes_reverb_secret)"
+    if is_prod; then
+        OPENMES_APP_URL="https://$OPENMES_DOMAIN"
+        OPENMES_STATEFUL_DOMAINS="$OPENMES_DOMAIN"
+        OPENMES_SECURE_COOKIE=true
+    else
+        OPENMES_APP_URL="http://localhost:${OPENMES_HTTP_PORT}"
+        OPENMES_STATEFUL_DOMAINS="localhost,localhost:${OPENMES_HTTP_PORT},localhost:${OPENMES_HTTPS_PORT}"
+        OPENMES_SECURE_COOKIE=false
+    fi
+    (umask 077; render_template "$tpl/env" "$OPENMES_DIR/.env" \
+        OPENMES_HTTP_PORT OPENMES_HTTPS_PORT OPENMES_APP_KEY OPENMES_APP_URL \
+        OPENMES_STATEFUL_DOMAINS OPENMES_SECURE_COOKIE PG_OPENMES_PASSWORD \
+        OPENMES_ADMIN_USER OPENMES_ADMIN_EMAIL OPENMES_ADMIN_PASSWORD OPENMES_REVERB_SECRET)
     chmod 600 "$OPENMES_DIR/.env"
-    render_template "$tpl/mosquitto.conf" "$OPENMES_DIR/deploy/mosquitto/mosquitto.conf"
-    # Le variabili ${...} di questo file le risolve docker compose leggendo .env.
+
+    write_mosquitto_config
+    # Le variabili ${...} di questi file le risolve docker compose leggendo .env.
     render_template "$tpl/docker-compose.stack.yml" "$OPENMES_DIR/docker-compose.stack.yml"
+    write_test_overlay "$tpl/docker-compose.stack.test.yml" "$OPENMES_DIR/docker-compose.stack.yml"
+}
+
+#######################################
+# Genera la configurazione di Mosquitto in OPENMES_STACK_CONF_DIR.
+# test: accesso anonimo, WebSocket 9001.
+# prod: accesso solo con utente e password; il file passwd contiene gli
+#       utenti di OpenMES e delle macchine con password in hash, appartiene
+#       all'utente mosquitto del container e ha permessi 600.
+# Globali:
+#   OPENMES_STACK_CONF_DIR, MOSQUITTO_UID, MQTT_* (utenti e password)
+#######################################
+write_mosquitto_config() {
+    local dir="$OPENMES_STACK_CONF_DIR/mosquitto" tpl="$TEMPLATES_DIR/openmes"
+    install -d -m 755 "$dir"
+    if ! is_prod; then
+        render_template "$tpl/mosquitto.test.conf" "$dir/mosquitto.conf"
+        rm -f "$dir/passwd"
+        return 0
+    fi
+    render_template "$tpl/mosquitto.prod.conf" "$dir/mosquitto.conf"
+    chmod 644 "$dir/mosquitto.conf"
+    # Le password in chiaro vengono scritte in un file temporaneo (600) e
+    # convertite in hash da mosquitto_passwd -U: nessuna password sulla riga
+    # di comando.
+    (umask 077; printf '%s:%s\n%s:%s\n' \
+        "$MQTT_OPENMES_USER" "$MQTT_OPENMES_PASSWORD" \
+        "$MQTT_DEVICE_USER" "$MQTT_DEVICE_PASSWORD" > "$dir/passwd")
+    docker run --rm -v "$dir:/m" --entrypoint mosquitto_passwd eclipse-mosquitto:2 -U /m/passwd \
+        || { rm -f "$dir/passwd"; die "impossibile generare il file passwd di Mosquitto"; }
+    grep -q ':\$7\$' "$dir/passwd" || { rm -f "$dir/passwd"; die "file passwd di Mosquitto senza hash"; }
+    chown "$MOSQUITTO_UID:$MOSQUITTO_UID" "$dir/passwd"
+    chmod 600 "$dir/passwd"
 }
 
 #######################################
 # Installa o aggiorna OpenMES: sorgente, configurazione, build dell'immagine e
 # avvio dei container con il profilo connectivity. Ripetibile.
-# Globali:
-#   OPENMES_HTTP_PORT
+# In prod Mosquitto viene avvisato con SIGHUP di rileggere il file passwd.
 #######################################
 setup_openmes() {
     step "OpenMES: sorgente da GitHub e configurazione"
@@ -169,6 +251,9 @@ setup_openmes() {
 
     step "OpenMES: build (la prima volta richiede alcuni minuti)"
     openmes_compose build backend
-    openmes_compose --profile connectivity up -d
-    wait_for "OpenMES" http_ok "http://localhost:${OPENMES_HTTP_PORT}/login"
+    openmes_compose --profile connectivity up -d --remove-orphans
+    if is_prod; then
+        docker kill -s HUP "$MOSQUITTO_CONTAINER" >/dev/null 2>&1 || true
+    fi
+    wait_for "OpenMES" openmes_http_ok
 }

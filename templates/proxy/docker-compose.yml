@@ -1,0 +1,22 @@
+# Caddy dello stack (produzione): unico punto d'ingresso web, porte 80 e 443.
+name: stack-proxy
+services:
+  caddy:
+    image: caddy:2-alpine
+    container_name: stack-caddy
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [stack]
+    restart: unless-stopped
+volumes:
+  caddy_data:
+  caddy_config:
+networks:
+  stack:
+    external: true

@@ -1,0 +1,5 @@
+# Overlay di test: Odoo raggiungibile direttamente in HTTP.
+services:
+  odoo:
+    ports:
+      - "${ODOO_PORT}:8069"

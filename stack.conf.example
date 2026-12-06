@@ -1,0 +1,33 @@
+# stack.conf — configurazione dello stack. Copiare in /etc/stack/stack.conf:
+#   sudo install -D -m 600 -o root -g root stack.conf.example /etc/stack/stack.conf
+# Il file viene eseguito come root: deve appartenere a root e non essere
+# scrivibile da altri, altrimenti gli script si rifiutano di leggerlo.
+# Le variabili d'ambiente hanno la precedenza su quelle di questo file.
+
+# Modalità: test (credenziali note, porte aperte) oppure prod.
+STACK_MODE=prod
+
+# ── Produzione: obbligatori ──────────────────────────────────────────────────
+# I due domini devono puntare (record DNS A/AAAA) all'IP pubblico della VM,
+# con le porte 80 e 443 raggiungibili da Internet: Caddy ottiene i certificati
+# da Let's Encrypt al primo avvio.
+ODOO_DOMAIN=odoo.example.com
+OPENMES_DOMAIN=mes.example.com
+# Indirizzo a cui Let's Encrypt invia gli avvisi di scadenza dei certificati.
+ACME_EMAIL=it@example.com
+
+# ── Nomi utente (facoltativi) ────────────────────────────────────────────────
+# 3-32 caratteri: minuscole, cifre e _; iniziano con una lettera.
+#ODOO_ADMIN_LOGIN=odooadmin
+#OPENMES_ADMIN_USER=mesadmin
+#OPENMES_ADMIN_EMAIL=admin@mes.example.com
+#MQTT_OPENMES_USER=openmes
+#MQTT_DEVICE_USER=macchine
+
+# ── OpenMES (facoltativi) ────────────────────────────────────────────────────
+#OPENMES_REPO=https://github.com/feaerfiundin/OpenMes.git
+#OPENMES_BRANCH=develop-it
+
+# Le password NON vanno qui: vengono generate al primo install in
+# /etc/stack/secrets.env (root, 600). Per cambiarne una si modifica quel file
+# e si rilancia l'installazione.
