@@ -186,6 +186,22 @@ security_check() {
         if is_prod && ! grep -q '^proxy_mode = True' "$ODOO_STACK_DIR/odoo.conf"; then
             check_result err "proxy_mode non attivo in odoo.conf"
         fi
+        local workers
+        workers="$(sed -n 's/^workers = //p' "$ODOO_STACK_DIR/odoo.conf")"
+        if is_prod; then
+            if [[ "${workers:-0}" =~ ^[1-9][0-9]*$ ]]; then
+                check_result ok "Odoo in modalità multiprocesso ($workers worker)"
+            else
+                check_result err "Odoo senza worker (workers = ${workers:-assente}): in produzione serve la modalità multiprocesso"
+            fi
+        fi
+        if [ -f "$ODOO_ACTIVE/queue_job/__manifest__.py" ]; then
+            if grep -qE '^server_wide_modules = .*queue_job' "$ODOO_STACK_DIR/odoo.conf"; then
+                check_result ok "queue_job caricato all'avvio (server_wide_modules)"
+            else
+                check_result "$sev_prod" "queue_job è attivo ma non è in server_wide_modules: i job non vengono eseguiti"
+            fi
+        fi
     fi
 
     local mqtt_conf="$OPENMES_STACK_CONF_DIR/mosquitto/mosquitto.conf"

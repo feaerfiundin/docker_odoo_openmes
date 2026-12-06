@@ -107,6 +107,44 @@ ensure_odoo_conf_group() {
 }
 
 #######################################
+# Moduli da caricare all'avvio di Odoo: base e web, più queue_job quando è
+# collegato in active (il suo job runner parte solo se è server-wide; se non è
+# disponibile, Odoo registrerebbe un errore a ogni avvio).
+# Globali:
+#   ODOO_ACTIVE
+# Output:
+#   l'elenco separato da virgole
+#######################################
+odoo_server_wide_modules() {
+    if [ -f "$ODOO_ACTIVE/queue_job/__manifest__.py" ]; then
+        echo "base,web,queue_job"
+    else
+        echo "base,web"
+    fi
+}
+
+#######################################
+# Aggiorna server_wide_modules in odoo.conf dopo che i moduli in active sono
+# cambiati. Riscrive il file sul posto (stesso inode, permessi e proprietario
+# invariati), così il container lo vede al riavvio.
+# Globali:
+#   ODOO_STACK_DIR
+#######################################
+sync_server_wide_modules() {
+    local conf="$ODOO_STACK_DIR/odoo.conf" want content
+    [ -f "$conf" ] || return 0
+    if ! grep -q '^server_wide_modules = ' "$conf"; then
+        warn "odoo.conf senza server_wide_modules: rilancia l'installazione dello stack per aggiornarlo"
+        return 0
+    fi
+    want="server_wide_modules = $(odoo_server_wide_modules)"
+    grep -qxF "$want" "$conf" && return 0
+    content="$(sed "s/^server_wide_modules = .*/$want/" "$conf")"
+    printf '%s\n' "$content" > "$conf"
+    ok "odoo.conf: $want"
+}
+
+#######################################
 # Genera odoo.conf, Dockerfile, docker-compose.yml e l'overlay di test.
 # odoo.conf contiene la password del database e l'hash della master password:
 # appartiene a root, gruppo ODOO_CONF_GROUP, permessi 640. Il container Odoo
@@ -118,7 +156,7 @@ ensure_odoo_conf_group() {
 #######################################
 write_odoo_config() {
     local dir="$ODOO_STACK_DIR" tpl="$TEMPLATES_DIR/odoo"
-    local ODOO_MASTER_HASH ODOO_PROXY_MODE ODOO_CONF_GID
+    local ODOO_MASTER_HASH ODOO_PROXY_MODE ODOO_CONF_GID ODOO_SERVER_WIDE_MODULES
     mkdir -p "$dir"
     [ -f "$dir/requirements.txt" ] || : > "$dir/requirements.txt"
 
@@ -126,8 +164,11 @@ write_odoo_config() {
     [[ "$ODOO_MASTER_HASH" == '$pbkdf2-sha512$'* ]] || die "hash della master password non valido"
     if is_prod; then ODOO_PROXY_MODE=True; else ODOO_PROXY_MODE=False; fi
     ODOO_CONF_GID="$(ensure_odoo_conf_group)" || exit 1
+    ODOO_SERVER_WIDE_MODULES="$(odoo_server_wide_modules)"
     (umask 077; render_template "$tpl/odoo.conf" "$dir/odoo.conf" \
-        PG_ODOO_PASSWORD ODOO_MASTER_HASH ODOO_PROXY_MODE)
+        PG_ODOO_PASSWORD ODOO_MASTER_HASH ODOO_PROXY_MODE ODOO_WORKERS ODOO_MAX_CRON_THREADS \
+        ODOO_GEVENT_PORT ODOO_LIMIT_TIME_CPU ODOO_LIMIT_TIME_REAL ODOO_LIMIT_MEMORY_SOFT \
+        ODOO_LIMIT_MEMORY_HARD ODOO_SERVER_WIDE_MODULES ODOO_QUEUE_JOB_CHANNELS)
     chown "root:$ODOO_CONF_GID" "$dir/odoo.conf"
     chmod 640 "$dir/odoo.conf"
 
@@ -147,7 +188,7 @@ write_odoo_config() {
 #   ODOO_VERSION, ODOO_CONTAINER, ODOO_ADMIN_LOGIN, ODOO_ADMIN_PASSWORD
 #######################################
 setup_odoo() {
-    step "Odoo $ODOO_VERSION (container $ODOO_CONTAINER$(is_prod && echo ', dietro Caddy' || echo ", porta $ODOO_PORT"))"
+    step "Odoo $ODOO_VERSION (container $ODOO_CONTAINER$(is_prod && echo ', dietro Caddy' || echo ", porta $ODOO_PORT"), workers $ODOO_WORKERS)"
     write_odoo_config
     ensure_core_list
     odoo_compose build

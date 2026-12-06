@@ -166,6 +166,7 @@ I tre script restano utilizzabili anche direttamente, come descritto nelle sezio
 | PostgreSQL | porta 5432 aperta | nessuna porta: solo rete Docker interna |
 | MQTT | anonimo, porte 1883 e 9001 (WebSocket) | solo con utente e password (`macchine` per i dispositivi, `openmes` per OpenMES), porta 1883, nessun WebSocket |
 | Master password Odoo | hash pbkdf2 in `odoo.conf` | hash pbkdf2 in `odoo.conf`, `proxy_mode` attivo |
+| Processi di Odoo | un solo processo (`workers = 0`): HTTP e websocket sulla 8069 | multiprocesso: `workers` calcolato da CPU e RAM, worker gevent sulla 8072 per `/websocket` (instradato da Caddy) |
 | `odoo.conf` | root, gruppo `stack-odoo-conf` (senza membri, aggiunto solo al container Odoo), 640 | come in test |
 | Cookie di OpenMES | normali | `secure` (solo HTTPS) |
 | Riepilogo finale | mostra le password | indica solo dove trovarle |
@@ -178,6 +179,15 @@ La procedura passo per passo è in [Installazione sulla VM](#installazione-sulla
 - **Modalità bloccata.** La modalità viene registrata alla prima installazione (`/opt/stack/.mode`). Un `install` in test su una VM di produzione viene rifiutato, perché riaprirebbe le porte e rimetterebbe le password note. Per forzare il cambio: `STACK_FORCE_MODE=1`.
 - **MQTT.** Le macchine si collegano a `OPENMES_DOMAIN:1883` con l'utente `macchine`. La connessione non è cifrata: le credenziali viaggiano in chiaro sulla rete tra macchine e VM.
 - **Verifica.** `sudo ./main.sh check` (o `stack.sh check`) controlla permessi dei file con password, il gruppo di `odoo.conf` (deve essere `stack-odoo-conf`, senza membri), password di test o corte, master password di Odoo in chiaro, accesso anonimo a MQTT, porte pubblicate (in prod sono ammesse solo 80, 443 e 1883) e proprietà del repository. In prod viene eseguito anche alla fine dell'installazione.
+- **Processi di Odoo e queue_job.** I parametri seguono la [documentazione di Odoo 18 sul deployment](https://www.odoo.com/documentation/18.0/administration/on_premise/deploy.html) e il README di `queue_job`:
+  - `workers`: in prod la regola della documentazione, (CPU × 2) + 1, limitata da metà della RAM della VM divisa per ~325 MB a worker (stima della documentazione: 80% di richieste leggere da 150 MB, 20% pesanti da 1 GB); minimo 2. Su una VM con 8 CPU e 5 GB di RAM risultano 8 worker. In test `workers = 0`.
+  - `max_cron_threads = 1`, `limit_time_cpu = 600`, `limit_time_real = 1200`: i valori dell'esempio della documentazione.
+  - `limit_memory_soft`/`limit_memory_hard`: restano i valori predefiniti di Odoo (2048/2560 MiB). Quelli più bassi dell'esempio della documentazione (600 MiB/1,6 GiB) non bastano per installare la localizzazione italiana dall'interfaccia, che gira in un worker.
+  - `gevent_port = 8072`. Con `workers > 0` Odoo accetta il websocket solo su questa porta, quindi Caddy, come la configurazione nginx della documentazione, manda `/websocket` alla 8072 e il resto alla 8069. Per questo in test, dove non c'è il proxy, `workers` resta 0.
+  - `server_wide_modules`: `base,web`, più `queue_job` quando il modulo è collegato in `active`. Senza questo il job runner non parte e i job restano in coda. La riga viene aggiornata da sola a ogni `addon sync`, `link` e `unlink`.
+  - `[queue_job] channels = root:2`: al massimo 2 job insieme.
+
+  Tutti i valori si possono cambiare in `stack.conf` (vedi `stack.conf.example`). `check` segnala la produzione senza worker e `queue_job` attivo ma non caricato all'avvio.
 - **Firewall.** Le porte pubblicate da Docker scavalcano `ufw`: per questo in prod lo stack pubblica solo 80, 443 e 1883. Per l'SSH della VM resta valido il firewall del sistema o del provider.
 
 ## Struttura del repository
@@ -261,6 +271,11 @@ sudo ./stack.sh check                    verifica di sicurezza dell'installazion
 | `OPENMES_HTTPS_PORT` | `8443` | solo test: porta HTTPS di OpenMES |
 | `ODOO_VERSION` | `18.0` | versione dell'immagine Odoo, usata anche come base dell'immagine derivata |
 | `ODOO_PORT` | `8069` | solo test: porta di Odoo |
+| `ODOO_WORKERS` | test `0` / prod calcolato | worker HTTP di Odoo |
+| `ODOO_MAX_CRON_THREADS` | `1` | worker dei cron |
+| `ODOO_LIMIT_TIME_CPU`, `ODOO_LIMIT_TIME_REAL` | `600`, `1200` | secondi di CPU e reali per richiesta |
+| `ODOO_LIMIT_MEMORY_SOFT`, `ODOO_LIMIT_MEMORY_HARD` | `2147483648`, `2684354560` | memoria per worker, in byte |
+| `ODOO_QUEUE_JOB_CHANNELS` | `root:2` | canali e capacità del job runner di `queue_job` |
 
 I repository OCA clonati all'installazione sono nell'array `OCA_REPOS` in `lib/stack/config.sh` (default: `OCA/web`, `OCA/server-tools`).
 

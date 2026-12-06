@@ -17,8 +17,16 @@
 
 ${ODOO_DOMAIN} {
 	import sicurezza
-	# Odoo 18 con workers = 0: HTTP e websocket sulla stessa porta 8069.
-	reverse_proxy stack-odoo:8069
+	# Odoo 18 multiprocesso (workers > 0): come nella configurazione nginx della
+	# documentazione di Odoo, /websocket va al worker gevent (porta 8072), tutto
+	# il resto ai worker HTTP (8069). Caddy gestisce da solo l'upgrade del
+	# websocket e invia X-Forwarded-For/Proto/Host (Odoo ha proxy_mode = True).
+	handle /websocket* {
+		reverse_proxy stack-odoo:${ODOO_GEVENT_PORT}
+	}
+	handle {
+		reverse_proxy stack-odoo:8069
+	}
 }
 
 ${OPENMES_DOMAIN} {

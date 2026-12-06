@@ -25,7 +25,7 @@ setup_proxy() {
     local dir="$PROXY_STACK_DIR" tpl="$TEMPLATES_DIR/proxy"
     step "Caddy (HTTPS per $ODOO_DOMAIN e $OPENMES_DOMAIN, porte 80/443)"
     mkdir -p "$dir"
-    render_template "$tpl/Caddyfile" "$dir/Caddyfile" ACME_EMAIL ODOO_DOMAIN OPENMES_DOMAIN
+    render_template "$tpl/Caddyfile" "$dir/Caddyfile" ACME_EMAIL ODOO_DOMAIN OPENMES_DOMAIN ODOO_GEVENT_PORT
     render_template "$tpl/docker-compose.yml" "$dir/docker-compose.yml"
     docker run --rm -v "$dir/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine \
         caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 \

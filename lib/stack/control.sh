@@ -10,6 +10,9 @@
 stack_preflight() {
     check_mode_unchanged
     validate_prod_config
+    if ! is_prod && [ "$ODOO_WORKERS" -gt 0 ]; then
+        warn "test con ODOO_WORKERS=$ODOO_WORKERS: senza il proxy di produzione /websocket non raggiunge la porta $ODOO_GEVENT_PORT, quindi notifiche e chat in tempo reale di Odoo non funzionano"
+    fi
     if is_prod; then
         check_repo_ownership || true
     fi
@@ -119,6 +122,8 @@ stack_summary_prod() {
                 In OpenMES: Admin → Connettività → MQTT → broker_host = mosquitto,
                 utente ${MQTT_OPENMES_USER} e relativa password
  PostgreSQL 17  non esposto: sudo docker exec -it ${PG_CONTAINER} psql -U postgres
+ Odoo           ${ODOO_WORKERS} worker + gevent (porta ${ODOO_GEVENT_PORT}, /websocket via Caddy),
+                server_wide_modules = $(odoo_server_wide_modules)
 
  Password:      $SECRETS_FILE  (solo root; conservane una copia in un luogo sicuro)
                 Per cambiarne una: modifica il file e rilancia l'installazione.

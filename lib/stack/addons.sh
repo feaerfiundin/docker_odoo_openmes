@@ -80,6 +80,7 @@ sync_addons() {
     ensure_core_list
     run_resolver
     chmod -R a+rX "$ODOO_REPOS_GIT" "$ODOO_REPOS_APPS" "$ODOO_ACTIVE"
+    sync_server_wide_modules
     odoo_compose build
     odoo_compose up -d
     restart_odoo
@@ -126,6 +127,7 @@ addon_link() {
     [ -f "$ODOO_REPOS_GIT/$arg/__manifest__.py" ] || die "modulo non trovato in repos_git: $arg"
     local name="${arg##*/}"
     as_odoo ln -sfn "../repos_git/$arg" "$ODOO_ACTIVE/$name"
+    sync_server_wide_modules
     restart_odoo
     ok "collegato $name (riavviato $ODOO_CONTAINER)"
 }
@@ -143,6 +145,7 @@ addon_unlink() {
     [ -n "$arg" ] || die "uso: addon unlink <modulo>"
     [ -L "$ODOO_ACTIVE/$arg" ] || die "$arg non risulta attivo"
     rm -f "$ODOO_ACTIVE/$arg"
+    sync_server_wide_modules
     restart_odoo
     ok "scollegato $arg (riavviato $ODOO_CONTAINER)"
 }
