@@ -73,7 +73,7 @@ Nei template, le variabili nella forma `${NOME}` vengono sostituite da `render_t
 
 - **PostgreSQL 17** in un container condiviso (`stack-postgres`), con i database `odoo` e `openmes`. Kosha verrà aggiunto come terzo database.
 - **Odoo 18.0** in un'immagine derivata (`stack-odoo:18.0`), che installa le librerie Python richieste dai moduli.
-- **OpenMES** compilato dal repository indicato in `OPENMES_REPO`, con i profili `connectivity` (MQTT).
+- **OpenMES** compilato dal branch `OPENMES_BRANCH` del repository indicato in `OPENMES_REPO`, con i profili `connectivity` (MQTT).
 - Una cartella `addons` nella home dell'utente di sistema `odoo`, con sottocartelle `repos_git`, `repos_apps` e `active`. Odoo legge solo `active`, che contiene link simbolici ai moduli da caricare.
 
 Credenziali di test: `odoo:odoo` (login admin Odoo, master password `odoo`), `openmes:openmes` (admin OpenMES), `postgres:postgres` (superuser).
@@ -105,6 +105,7 @@ sudo ./stack.sh down                     ferma tutto, dati conservati
 | `STACK_DIR` | `/opt/stack` | cartella di lavoro dello stack |
 | `OPENMES_DIR` | `/opt/openmes` | clone del repository OpenMES |
 | `OPENMES_REPO` | `https://github.com/feaerfiundin/OpenMes.git` | repository da cui compilare OpenMES (default: il fork di `Mes-Open/OpenMes`). Se cambia rispetto alla copia in `OPENMES_DIR`, la copia viene sostituita con un nuovo clone, conservando il `.env` e quindi la `APP_KEY` |
+| `OPENMES_BRANCH` | `develop-it` | branch di `OPENMES_REPO` da compilare (traduzione italiana e sospensione ERP degli ordini). Se cambia rispetto alla copia in `OPENMES_DIR`, la copia viene sostituita come per `OPENMES_REPO` |
 | `OPENMES_HTTP_PORT` | `8080` | porta HTTP di OpenMES |
 | `OPENMES_HTTPS_PORT` | `8443` | porta HTTPS di OpenMES |
 | `ODOO_VERSION` | `18.0` | versione dell'immagine Odoo, usata anche come base dell'immagine derivata |

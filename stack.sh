@@ -2,7 +2,7 @@
 # stack.sh — ambiente di test centralizzato su Debian
 #   PostgreSQL 17 (container condiviso, DB: odoo, openmes)
 #   Odoo 18.0    (immagine derivata con le librerie Python dei moduli)
-#   OpenMES      (build dal fork feaerfiundin/OpenMes di Mes-Open/OpenMes)
+#   OpenMES      (build dal branch develop-it del fork feaerfiundin/OpenMes)
 #
 # Questo file contiene solo l'interfaccia a riga di comando. La logica è in
 # lib/stack/*.sh, i file generati partono da templates/, il risolutore dei
