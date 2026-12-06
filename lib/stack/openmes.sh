@@ -15,16 +15,64 @@ openmes_compose() {
 }
 
 #######################################
+# Normalizza l'URL di un repository per confrontarlo con un altro: minuscole
+# (GitHub non distingue maiuscole nei nomi), senza "/" e ".git" finali.
+# Argomenti:
+#   $1 - URL del repository
+# Output:
+#   l'URL normalizzato su stdout
+#######################################
+normalize_repo_url() {
+    local url="${1,,}"
+    url="${url%/}"
+    printf '%s\n' "${url%.git}"
+}
+
+#######################################
 # Clona il repository OpenMES in OPENMES_DIR, o lo aggiorna se è già presente.
+# Se la copia esistente proviene da un repository diverso da OPENMES_REPO
+# (per esempio si è passati dall'originale a un fork), la sostituisce.
 # Globali:
 #   OPENMES_DIR, OPENMES_REPO
 #######################################
 fetch_openmes_source() {
-    if [ -d "$OPENMES_DIR/.git" ]; then
+    if [ ! -d "$OPENMES_DIR/.git" ]; then
+        git clone --depth 1 --quiet "$OPENMES_REPO" "$OPENMES_DIR"
+        return
+    fi
+    local origin
+    origin="$(git -C "$OPENMES_DIR" config --get remote.origin.url || true)"
+    if [ "$(normalize_repo_url "$origin")" = "$(normalize_repo_url "$OPENMES_REPO")" ]; then
         git -C "$OPENMES_DIR" pull --ff-only --quiet
     else
-        git clone --depth 1 --quiet "$OPENMES_REPO" "$OPENMES_DIR"
+        warn "OpenMES: origine cambiata ($origin → $OPENMES_REPO), rifaccio il clone"
+        replace_openmes_source
     fi
+}
+
+#######################################
+# Sostituisce la copia di OpenMES con un nuovo clone di OPENMES_REPO.
+# Il clone avviene in una cartella temporanea: se fallisce, la copia
+# esistente resta intatta. Il file .env passa alla nuova copia, così la
+# APP_KEY (e quindi sessioni e dati cifrati) resta la stessa. Gli altri file
+# generati vengono riscritti subito dopo da write_openmes_config; i dati dei
+# container sono in volumi Docker e non vengono toccati.
+# Globali:
+#   OPENMES_DIR, OPENMES_REPO
+# Esce:
+#   con codice 1 se il clone fallisce
+#######################################
+replace_openmes_source() {
+    local tmp="$OPENMES_DIR.new"
+    rm -rf "$tmp"
+    git clone --depth 1 --quiet "$OPENMES_REPO" "$tmp" \
+        || { rm -rf "$tmp"; die "clone di $OPENMES_REPO fallito: resta la copia esistente in $OPENMES_DIR"; }
+    if [ -f "$OPENMES_DIR/.env" ]; then
+        cp -a "$OPENMES_DIR/.env" "$tmp/.env"
+    fi
+    rm -rf "$OPENMES_DIR"
+    mv "$tmp" "$OPENMES_DIR"
+    ok "OpenMES: sorgente sostituita con $OPENMES_REPO (.env conservato)"
 }
 
 #######################################

@@ -10,7 +10,7 @@
 # ── Sovrascrivibili da ambiente ──────────────────────────────────────────────
 : "${STACK_DIR:=/opt/stack}"                                  # cartella di lavoro dello stack
 : "${OPENMES_DIR:=/opt/openmes}"                              # clone del repository OpenMES
-: "${OPENMES_REPO:=https://github.com/Mes-Open/OpenMES.git}"  # repository da cui compilare OpenMES
+: "${OPENMES_REPO:=https://github.com/feaerfiundin/OpenMes.git}"  # repository da cui compilare OpenMES (fork di Mes-Open/OpenMes)
 : "${OPENMES_HTTP_PORT:=8080}"
 : "${OPENMES_HTTPS_PORT:=8443}"
 : "${ODOO_VERSION:=18.0}"

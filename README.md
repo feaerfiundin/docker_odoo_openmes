@@ -104,7 +104,7 @@ sudo ./stack.sh down                     ferma tutto, dati conservati
 |---|---|---|
 | `STACK_DIR` | `/opt/stack` | cartella di lavoro dello stack |
 | `OPENMES_DIR` | `/opt/openmes` | clone del repository OpenMES |
-| `OPENMES_REPO` | `https://github.com/Mes-Open/OpenMES.git` | repository da cui compilare OpenMES (per usare un fork) |
+| `OPENMES_REPO` | `https://github.com/feaerfiundin/OpenMes.git` | repository da cui compilare OpenMES (default: il fork di `Mes-Open/OpenMes`). Se cambia rispetto alla copia in `OPENMES_DIR`, la copia viene sostituita con un nuovo clone, conservando il `.env` e quindi la `APP_KEY` |
 | `OPENMES_HTTP_PORT` | `8080` | porta HTTP di OpenMES |
 | `OPENMES_HTTPS_PORT` | `8443` | porta HTTPS di OpenMES |
 | `ODOO_VERSION` | `18.0` | versione dell'immagine Odoo, usata anche come base dell'immagine derivata |
