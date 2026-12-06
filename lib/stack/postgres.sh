@@ -66,7 +66,8 @@ setup_postgres() {
     local dir="$POSTGRES_STACK_DIR" tpl="$TEMPLATES_DIR/postgres"
     step "PostgreSQL 17 (container $PG_CONTAINER$(is_prod && echo ', nessuna porta esposta' || echo ', porta 5432'))"
     mkdir -p "$dir"
-    render_template "$tpl/docker-compose.yml" "$dir/docker-compose.yml"
+    resolve_odoo_tuning
+    render_template "$tpl/docker-compose.yml" "$dir/docker-compose.yml" PG_MAX_CONNECTIONS
     write_test_overlay "$tpl/docker-compose.test.yml" "$dir/docker-compose.yml"
     (umask 077; render_template "$tpl/postgres.env" "$dir/postgres.env" PG_SUPER_PASSWORD)
     pg_compose up -d --remove-orphans

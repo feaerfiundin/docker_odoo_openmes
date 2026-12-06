@@ -29,16 +29,22 @@ ACME_EMAIL=it@example.com
 #OPENMES_BRANCH=develop-it
 
 # ── Processi di Odoo (facoltativi) ──────────────────────────────────────────
-# In prod il numero di worker si calcola da CPU e RAM: (CPU * 2) + 1, al massimo
-# metà della RAM / 325 MB, minimo 2. In test è 0 (un solo processo).
+# Si calcolano dalla macchina: ./tune_odoo.sh mostra valori e regole, e
+# ./tune_odoo.sh --env stampa le righe da copiare qui per fissarli.
+# In test ODOO_WORKERS è 0 (un solo processo).
 #ODOO_WORKERS=8
 #ODOO_MAX_CRON_THREADS=1
 #ODOO_LIMIT_TIME_CPU=600
 #ODOO_LIMIT_TIME_REAL=1200
 #ODOO_LIMIT_MEMORY_SOFT=2147483648
 #ODOO_LIMIT_MEMORY_HARD=2684354560
+#ODOO_LIMIT_REQUEST=8192
+#ODOO_DB_MAXCONN=8
+#ODOO_DB_MAXCONN_GEVENT=32
 # Job di queue_job eseguiti insieme (sintassi canale:capacità).
 #ODOO_QUEUE_JOB_CHANNELS=root:2
+# max_connections di PostgreSQL (di norma calcolato dai processi di Odoo).
+#PG_MAX_CONNECTIONS=140
 
 # Le password NON vanno qui: vengono generate al primo install in
 # /etc/stack/secrets.env (root, 600). Per cambiarne una si modifica quel file

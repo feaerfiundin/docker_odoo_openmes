@@ -11,6 +11,9 @@ services:
       - max_replication_slots=10
       - -c
       - max_wal_senders=10
+      # Calcolato da lib/odoo_tuning.sh in base ai processi di Odoo (tune_odoo.sh).
+      - -c
+      - max_connections=${PG_MAX_CONNECTIONS}
     # POSTGRES_PASSWORD è in postgres.env (permessi 600), non in questo file.
     # Nessuna porta pubblicata: Odoo e OpenMES usano la rete Docker "stack".
     # In test l'overlay docker-compose.test.yml apre la 5432.

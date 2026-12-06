@@ -15,6 +15,8 @@ STACK_ROOT="$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" && pwd)"
 source "$STACK_ROOT/lib/common.sh"
 # shellcheck source=lib/stack/config.sh
 source "$STACK_ROOT/lib/stack/config.sh"
+# shellcheck source=lib/odoo_tuning.sh
+source "$STACK_ROOT/lib/odoo_tuning.sh"
 for _module in secrets security system postgres odoo addons openmes proxy control; do
     # shellcheck source=/dev/null
     source "$STACK_ROOT/lib/stack/$_module.sh"
@@ -60,6 +62,8 @@ Script singoli (stessi argomenti dello script originale)
 
 Controllo
   check                         verifica di sicurezza dell'installazione (come stack.sh check)
+  tune [opzioni]                parametri di Odoo calcolati da CPU e RAM (come tune_odoo.sh:
+                                --mode prod, --cpu N, --ram MB, --env, --conf; non serve sudo)
 
 Modalità: STACK_MODE=test (default) oppure prod, da ambiente o da /etc/stack/stack.conf
 (esempio: stack.conf.example). In prod servono ODOO_DOMAIN, OPENMES_DOMAIN e ACME_EMAIL;
@@ -199,7 +203,7 @@ run_all() {
 # apps passano gli argomenti allo script originale, così il comportamento
 # resta identico a quello dell'uso diretto.
 # Argomenti:
-#   $1  - gruppo: all | stack | repos | apps | check | help
+#   $1  - gruppo: all | stack | repos | apps | check | tune | help
 #   $2… - argomenti del gruppo
 #######################################
 main() {
@@ -211,6 +215,7 @@ main() {
         repos) exec "$STACK_ROOT/git_repos.sh" "$@" ;;
         apps)  exec "$STACK_ROOT/import_apps.sh" "$@" ;;
         check) require_root; security_check ;;
+        tune)  exec "$STACK_ROOT/tune_odoo.sh" "$@" ;;
         help|-h|--help) usage "$0" ;;
         *) usage "$0"; exit 1 ;;
     esac

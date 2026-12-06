@@ -151,10 +151,11 @@ Ordine delle fasi: pacchetti e Docker, utente `odoo`, rete, PostgreSQL, reposito
 sudo ./main.sh stack install | addon sync | addon list | status | down    come stack.sh
 sudo ./main.sh repos clone|update|install -f repos.txt [-d DIR] [-auto yes|no]   come git_repos.sh
 sudo ./main.sh apps [-n] [-s SRC] [-d DST]                                come import_apps.sh
+./main.sh tune [--mode prod] [--cpu N] [--ram MB] [--env|--conf]          come tune_odoo.sh
 ./main.sh help
 ```
 
-I tre script restano utilizzabili anche direttamente, come descritto nelle sezioni seguenti.
+Gli script restano utilizzabili anche direttamente, come descritto nelle sezioni seguenti.
 
 ## Test e produzione
 
@@ -179,15 +180,7 @@ La procedura passo per passo è in [Installazione sulla VM](#installazione-sulla
 - **Modalità bloccata.** La modalità viene registrata alla prima installazione (`/opt/stack/.mode`). Un `install` in test su una VM di produzione viene rifiutato, perché riaprirebbe le porte e rimetterebbe le password note. Per forzare il cambio: `STACK_FORCE_MODE=1`.
 - **MQTT.** Le macchine si collegano a `OPENMES_DOMAIN:1883` con l'utente `macchine`. La connessione non è cifrata: le credenziali viaggiano in chiaro sulla rete tra macchine e VM.
 - **Verifica.** `sudo ./main.sh check` (o `stack.sh check`) controlla permessi dei file con password, il gruppo di `odoo.conf` (deve essere `stack-odoo-conf`, senza membri), password di test o corte, master password di Odoo in chiaro, accesso anonimo a MQTT, porte pubblicate (in prod sono ammesse solo 80, 443 e 1883) e proprietà del repository. In prod viene eseguito anche alla fine dell'installazione.
-- **Processi di Odoo e queue_job.** I parametri seguono la [documentazione di Odoo 18 sul deployment](https://www.odoo.com/documentation/18.0/administration/on_premise/deploy.html) e il README di `queue_job`:
-  - `workers`: in prod la regola della documentazione, (CPU × 2) + 1, limitata da metà della RAM della VM divisa per ~325 MB a worker (stima della documentazione: 80% di richieste leggere da 150 MB, 20% pesanti da 1 GB); minimo 2. Su una VM con 8 CPU e 5 GB di RAM risultano 8 worker. In test `workers = 0`.
-  - `max_cron_threads = 1`, `limit_time_cpu = 600`, `limit_time_real = 1200`: i valori dell'esempio della documentazione.
-  - `limit_memory_soft`/`limit_memory_hard`: restano i valori predefiniti di Odoo (2048/2560 MiB). Quelli più bassi dell'esempio della documentazione (600 MiB/1,6 GiB) non bastano per installare la localizzazione italiana dall'interfaccia, che gira in un worker.
-  - `gevent_port = 8072`. Con `workers > 0` Odoo accetta il websocket solo su questa porta, quindi Caddy, come la configurazione nginx della documentazione, manda `/websocket` alla 8072 e il resto alla 8069. Per questo in test, dove non c'è il proxy, `workers` resta 0.
-  - `server_wide_modules`: `base,web`, più `queue_job` quando il modulo è collegato in `active`. Senza questo il job runner non parte e i job restano in coda. La riga viene aggiornata da sola a ogni `addon sync`, `link` e `unlink`.
-  - `[queue_job] channels = root:2`: al massimo 2 job insieme.
-
-  Tutti i valori si possono cambiare in `stack.conf` (vedi `stack.conf.example`). `check` segnala la produzione senza worker e `queue_job` attivo ma non caricato all'avvio.
+- **Processi di Odoo e queue_job.** I parametri si calcolano dalla macchina con `tune_odoo.sh` (vedi [tune_odoo.sh](#tune_odoosh)); l'installazione usa gli stessi calcoli. In sintesi: in prod Odoo gira con i worker e un processo gevent sulla 8072 per `/websocket`, che Caddy instrada come nella configurazione nginx della documentazione di Odoo; in test `workers = 0`, perché senza proxy il websocket non arriverebbe al processo gevent. `server_wide_modules` contiene `queue_job` quando il modulo è collegato in `active` (senza, il job runner non parte e i job restano in coda); la riga si aggiorna da sola a ogni `addon sync`, `link` e `unlink`. `check` segnala la produzione senza worker e `queue_job` attivo ma non caricato all'avvio.
 - **Firewall.** Le porte pubblicate da Docker scavalcano `ufw`: per questo in prod lo stack pubblica solo 80, 443 e 1883. Per l'SSH della VM resta valido il firewall del sistema o del provider.
 
 ## Struttura del repository
@@ -195,10 +188,12 @@ La procedura passo per passo è in [Installazione sulla VM](#installazione-sulla
 Gli script in radice contengono solo l'interfaccia a riga di comando. La logica è nelle librerie in `lib/`, quindi sulla VM va copiato o clonato **l'intero repository**, non solo i file `.sh`. Gli script trovano `lib/`, `templates/` e `tools/` partendo dal proprio percorso, anche se lanciati tramite un link simbolico.
 
 ```
-main.sh                                  punto di entrata unico (all, stack, repos, apps)
+main.sh                                  punto di entrata unico (all, stack, repos, apps, check, tune)
 stack.sh, git_repos.sh, import_apps.sh   punti d'ingresso dei singoli script (opzioni, aiuto, main)
+tune_odoo.sh                             parametri di Odoo e PostgreSQL calcolati dalla macchina
 lib/
   common.sh            messaggi, controlli root, run_as, wait_for, render_template
+  odoo_tuning.sh       lettura della macchina e calcolo di workers, limiti, connessioni
   git_repos.sh         lettura di repos.txt, clone/update, cron
   import_apps.sh       copia verificata dei moduli in repos_apps
   stack/
@@ -271,11 +266,7 @@ sudo ./stack.sh check                    verifica di sicurezza dell'installazion
 | `OPENMES_HTTPS_PORT` | `8443` | solo test: porta HTTPS di OpenMES |
 | `ODOO_VERSION` | `18.0` | versione dell'immagine Odoo, usata anche come base dell'immagine derivata |
 | `ODOO_PORT` | `8069` | solo test: porta di Odoo |
-| `ODOO_WORKERS` | test `0` / prod calcolato | worker HTTP di Odoo |
-| `ODOO_MAX_CRON_THREADS` | `1` | worker dei cron |
-| `ODOO_LIMIT_TIME_CPU`, `ODOO_LIMIT_TIME_REAL` | `600`, `1200` | secondi di CPU e reali per richiesta |
-| `ODOO_LIMIT_MEMORY_SOFT`, `ODOO_LIMIT_MEMORY_HARD` | `2147483648`, `2684354560` | memoria per worker, in byte |
-| `ODOO_QUEUE_JOB_CHANNELS` | `root:2` | canali e capacità del job runner di `queue_job` |
+| `ODOO_WORKERS`, `ODOO_MAX_CRON_THREADS`, `ODOO_LIMIT_*`, `ODOO_DB_MAXCONN`, `ODOO_DB_MAXCONN_GEVENT`, `ODOO_QUEUE_JOB_CHANNELS`, `PG_MAX_CONNECTIONS` | calcolati | processi di Odoo e connessioni a PostgreSQL: vedi [tune_odoo.sh](#tune_odoosh) |
 
 I repository OCA clonati all'installazione sono nell'array `OCA_REPOS` in `lib/stack/config.sh` (default: `OCA/web`, `OCA/server-tools`).
 
@@ -295,6 +286,41 @@ Quando un modulo viene collegato a `active`, il link è relativo (`../repos_git/
 - In caso di errore durante `install` lo script si ferma; si può rilanciare, perché salta i passaggi già completati.
 
 ---
+
+## tune_odoo.sh
+
+Legge le caratteristiche della macchina e calcola i parametri di processo di `odoo.conf` e `max_connections` di PostgreSQL. Da solo non modifica niente: mostra i valori. Durante l'installazione `stack.sh` e `main.sh all` usano gli stessi calcoli per i parametri non impostati in `stack.conf` o nell'ambiente.
+
+```
+./tune_odoo.sh                                 valori per questa VM, nella modalità configurata
+./tune_odoo.sh --mode prod                     come sarebbero in produzione
+./tune_odoo.sh --mode prod --cpu 4 --ram 16384 simula un'altra macchina
+./tune_odoo.sh --mode prod --env               righe VAR=valore da copiare in /etc/stack/stack.conf
+./main.sh tune …                               lo stesso, da main.sh
+```
+
+Opzioni: `--odoo-ram MB` (RAM da dedicare a Odoo invece della stima), `--pg-max-conn N` (`max_connections` fissato: `db_maxconn` si adegua), `--conf` (righe di `odoo.conf`). Non serve `sudo`, ma senza non legge `/etc/stack/stack.conf`.
+
+**Cosa legge**: CPU (`nproc`), RAM (`/proc/meminfo`), memoria usata dagli altri container (`docker stats`, escluso Odoo) e se la VM ha memoria dinamica (driver balloon di Hyper-V, KVM o VMware).
+
+**Regole**, dalla [documentazione di Odoo 18 sul deployment](https://www.odoo.com/documentation/18.0/administration/on_premise/deploy.html), dal codice di Odoo 18 e dal README di `queue_job`:
+
+| Parametro | Regola |
+|---|---|
+| RAM per Odoo | RAM totale meno una riserva per sistema, PostgreSQL e OpenMES: la maggiore tra metà della RAM e 1 GB + memoria degli altri container × 1,5 |
+| `workers` | prod: (CPU × 2) + 1 (documentazione), al massimo RAM per Odoo / 325 MB (stima della documentazione: 80% di richieste da 150 MB, 20% da 1 GB), minimo 2. Test: 0 |
+| `max_cron_threads` | 1 (documentazione: i cron consumano CPU) |
+| `limit_time_cpu`, `limit_time_real` | 600 e 1200 s (esempio della documentazione) |
+| `limit_request` | 8192 (esempio della documentazione) |
+| `limit_memory_soft`, `limit_memory_hard` | 2048 e 2560 MiB, i predefiniti di Odoo. Odoo misura la memoria **virtuale** del worker, non la RAM, quindi non dipendono dalla RAM della macchina. I valori più bassi dell'esempio della documentazione (600 MiB e 1,6 GiB) non bastano a installare la localizzazione italiana da un worker |
+| `db_maxconn` | test: 64, il predefinito di Odoo (con un solo processo Odoo avvia (db_maxconn − cron) / 2 thread HTTP). Prod: 8 per worker, perché un worker serve una richiesta alla volta e Odoo stesso stima circa 2 cursori per richiesta |
+| `db_maxconn_gevent` | 32: il processo gevent serve molti websocket insieme |
+| `max_connections` di PostgreSQL | (worker + cron + processo principale) × `db_maxconn` + `db_maxconn_gevent` + 3 (superuser) + 15 (OpenMES), arrotondato alla decina, minimo 100. Viene applicato al container `stack-postgres`. Se `PG_MAX_CONNECTIONS` è fissato più basso, `db_maxconn` si riduce per starci (minimo 4) e lo script avvisa |
+| `[queue_job] channels` | `root:N` con N = un quarto dei worker, minimo 1: la maggior parte dei worker resta agli utenti |
+
+Su questa VM (8 CPU, circa 6 GB di RAM) in prod risultano 9 worker, `db_maxconn` 8, `db_maxconn_gevent` 32, `max_connections` 140 e `root:2`.
+
+**Memoria dinamica.** Se la VM ha memoria dinamica, la RAM vista dal sistema cambia nel tempo e con lei il numero di worker calcolato: lo script lo segnala. In produzione conviene assegnare alla VM RAM fissa, oppure impostare `ODOO_TUNE_RAM_MB` in `stack.conf` alla RAM minima garantita. Per fissare tutti i valori: `./tune_odoo.sh --mode prod --env` e copia le righe in `stack.conf`.
 
 ## git_repos.sh
 
@@ -382,6 +408,7 @@ sudo /opt/stack-src/main.sh stack install             solo lo stack, senza repos
 sudo /opt/stack-src/main.sh stack status              container, stato e porte
 sudo /opt/stack-src/main.sh stack down                ferma tutto (i dati restano)
 sudo /opt/stack-src/main.sh check                     verifica di sicurezza
+/opt/stack-src/main.sh tune --mode prod               workers, limiti e connessioni calcolati per questa VM
 cd /opt/stack-src && sudo git pull                    aggiorna gli script
 ```
 

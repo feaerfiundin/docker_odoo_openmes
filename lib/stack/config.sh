@@ -15,7 +15,9 @@
 # perché viene eseguito con i privilegi di root. Le variabili già presenti
 # nell'ambiente hanno la precedenza su quelle del file.
 : "${STACK_CONF:=/etc/stack/stack.conf}"
-if [ -f "$STACK_CONF" ]; then
+if [ -f "$STACK_CONF" ] && [ ! -r "$STACK_CONF" ]; then
+    warn "$STACK_CONF non leggibile da questo utente: uso i valori predefiniti (lancia con sudo per leggerlo)"
+elif [ -f "$STACK_CONF" ]; then
     if [ "$(stat -c '%u' "$STACK_CONF")" != 0 ] || [ -n "$(find "$STACK_CONF" -perm /022)" ]; then
         die "$STACK_CONF deve appartenere a root e non essere scrivibile da altri (chmod 600)"
     fi
@@ -66,48 +68,15 @@ fi
 : "${MQTT_DEVICE_USER:=macchine}"    # solo prod: utente MQTT di macchine e PLC
 
 # ── Processi di Odoo ─────────────────────────────────────────────────────────
-# prod: modalità multiprocesso (workers > 0), come raccomanda la documentazione
-# di Odoo per la produzione; il websocket è servito dal worker gevent sulla
-# porta ODOO_GEVENT_PORT e Caddy gli instrada /websocket.
-# test: un solo processo (workers = 0), HTTP e websocket sulla porta 8069 senza
-# proxy. queue_job funziona anche così (lo dice il suo README), ma non in
-# produzione.
-# Numero di worker predefinito in prod: la regola della documentazione di Odoo,
-# (CPU * 2) + 1, limitata dalla RAM: metà della memoria della VM per Odoo (il
-# resto serve a PostgreSQL e OpenMES), ~325 MB a worker secondo la stima della
-# documentazione (80% richieste leggere da 150 MB, 20% pesanti da 1 GB).
-default_odoo_workers() {
-    local cpu mem_mb by_cpu by_ram
-    cpu="$(nproc)"
-    mem_mb="$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo)"
-    by_cpu=$((cpu * 2 + 1))
-    by_ram=$((mem_mb / 2 / 325))
-    local n=$(( by_cpu < by_ram ? by_cpu : by_ram ))
-    echo $(( n < 2 ? 2 : n ))
-}
-if [ "$STACK_MODE" = prod ]; then
-    : "${ODOO_WORKERS:=$(default_odoo_workers)}"
-else
-    : "${ODOO_WORKERS:=0}"
-fi
-: "${ODOO_MAX_CRON_THREADS:=1}"           # documentazione Odoo: i cron usano CPU, 1 basta
-: "${ODOO_LIMIT_TIME_CPU:=600}"           # secondi di CPU per richiesta (esempio della documentazione)
-: "${ODOO_LIMIT_TIME_REAL:=1200}"         # secondi reali per richiesta (esempio della documentazione)
-# Memoria per worker: si tengono i valori predefiniti di Odoo (2048/2560 MiB)
-# invece di quelli più bassi dell'esempio della documentazione (600 MiB/1,6 GiB),
-# perché l'installazione dei moduli dall'interfaccia (startup_setup) gira in un
-# worker e con la localizzazione italiana supera facilmente i 600 MiB.
-: "${ODOO_LIMIT_MEMORY_SOFT:=2147483648}"
-: "${ODOO_LIMIT_MEMORY_HARD:=2684354560}"
-: "${ODOO_QUEUE_JOB_CHANNELS:=root:2}"    # job di queue_job eseguiti insieme
+# workers, limiti, db_maxconn e canali di queue_job si calcolano dalla macchina
+# (lib/odoo_tuning.sh, vedi anche tune_odoo.sh) quando servono; quelli impostati
+# qui, in stack.conf o nell'ambiente non vengono ricalcolati:
+#   ODOO_WORKERS ODOO_MAX_CRON_THREADS ODOO_LIMIT_TIME_CPU ODOO_LIMIT_TIME_REAL
+#   ODOO_LIMIT_REQUEST ODOO_LIMIT_MEMORY_SOFT ODOO_LIMIT_MEMORY_HARD
+#   ODOO_DB_MAXCONN ODOO_QUEUE_JOB_CHANNELS
+# In test workers resta 0: senza il proxy di produzione /websocket non arriva
+# al worker gevent.
 ODOO_GEVENT_PORT=8072                     # porta del worker gevent (predefinita di Odoo 18)
-for _var in ODOO_WORKERS ODOO_MAX_CRON_THREADS ODOO_LIMIT_TIME_CPU ODOO_LIMIT_TIME_REAL \
-            ODOO_LIMIT_MEMORY_SOFT ODOO_LIMIT_MEMORY_HARD; do
-    [[ "${!_var}" =~ ^[0-9]+$ ]] || die "$_var deve essere un numero intero (trovato: '${!_var}')"
-done
-unset _var
-[[ "$ODOO_QUEUE_JOB_CHANNELS" =~ ^[a-z0-9_.]+:[0-9]+(,[a-z0-9_.]+:[0-9]+)*$ ]] \
-    || die "ODOO_QUEUE_JOB_CHANNELS non valido (es. root:2): '$ODOO_QUEUE_JOB_CHANNELS'"
 
 # ── Utente e cartelle dei moduli Odoo ────────────────────────────────────────
 ODOO_USER=odoo

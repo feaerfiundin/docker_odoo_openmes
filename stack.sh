@@ -21,6 +21,8 @@ STACK_ROOT="$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" && pwd)"
 source "$STACK_ROOT/lib/common.sh"
 # shellcheck source=lib/stack/config.sh
 source "$STACK_ROOT/lib/stack/config.sh"
+# shellcheck source=lib/odoo_tuning.sh
+source "$STACK_ROOT/lib/odoo_tuning.sh"
 for _module in secrets security system postgres odoo addons openmes proxy control; do
     # shellcheck source=/dev/null
     source "$STACK_ROOT/lib/stack/$_module.sh"

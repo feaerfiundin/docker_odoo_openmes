@@ -165,10 +165,14 @@ write_odoo_config() {
     if is_prod; then ODOO_PROXY_MODE=True; else ODOO_PROXY_MODE=False; fi
     ODOO_CONF_GID="$(ensure_odoo_conf_group)" || exit 1
     ODOO_SERVER_WIDE_MODULES="$(odoo_server_wide_modules)"
+    resolve_odoo_tuning
+    tune_warnings
     (umask 077; render_template "$tpl/odoo.conf" "$dir/odoo.conf" \
         PG_ODOO_PASSWORD ODOO_MASTER_HASH ODOO_PROXY_MODE ODOO_WORKERS ODOO_MAX_CRON_THREADS \
-        ODOO_GEVENT_PORT ODOO_LIMIT_TIME_CPU ODOO_LIMIT_TIME_REAL ODOO_LIMIT_MEMORY_SOFT \
-        ODOO_LIMIT_MEMORY_HARD ODOO_SERVER_WIDE_MODULES ODOO_QUEUE_JOB_CHANNELS)
+        ODOO_GEVENT_PORT ODOO_LIMIT_TIME_CPU ODOO_LIMIT_TIME_REAL ODOO_LIMIT_REQUEST \
+        ODOO_LIMIT_MEMORY_SOFT ODOO_LIMIT_MEMORY_HARD ODOO_DB_MAXCONN ODOO_DB_MAXCONN_GEVENT \
+        ODOO_SERVER_WIDE_MODULES \
+        ODOO_QUEUE_JOB_CHANNELS)
     chown "root:$ODOO_CONF_GID" "$dir/odoo.conf"
     chmod 640 "$dir/odoo.conf"
 
@@ -188,8 +192,9 @@ write_odoo_config() {
 #   ODOO_VERSION, ODOO_CONTAINER, ODOO_ADMIN_LOGIN, ODOO_ADMIN_PASSWORD
 #######################################
 setup_odoo() {
-    step "Odoo $ODOO_VERSION (container $ODOO_CONTAINER$(is_prod && echo ', dietro Caddy' || echo ", porta $ODOO_PORT"), workers $ODOO_WORKERS)"
+    step "Odoo $ODOO_VERSION (container $ODOO_CONTAINER$(is_prod && echo ', dietro Caddy' || echo ", porta $ODOO_PORT"))"
     write_odoo_config
+    ok "processi: workers $ODOO_WORKERS, db_maxconn $ODOO_DB_MAXCONN/$ODOO_DB_MAXCONN_GEVENT (gevent), PostgreSQL max_connections $PG_MAX_CONNECTIONS, queue_job $ODOO_QUEUE_JOB_CHANNELS (dettagli: tune_odoo.sh)"
     ensure_core_list
     odoo_compose build
     if ! odoo_initialized; then

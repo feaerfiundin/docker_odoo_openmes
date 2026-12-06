@@ -10,7 +10,7 @@
 stack_preflight() {
     check_mode_unchanged
     validate_prod_config
-    if ! is_prod && [ "$ODOO_WORKERS" -gt 0 ]; then
+    if ! is_prod && [ "${ODOO_WORKERS:-0}" -gt 0 ]; then
         warn "test con ODOO_WORKERS=$ODOO_WORKERS: senza il proxy di produzione /websocket non raggiunge la porta $ODOO_GEVENT_PORT, quindi notifiche e chat in tempo reale di Odoo non funzionano"
     fi
     if is_prod; then
