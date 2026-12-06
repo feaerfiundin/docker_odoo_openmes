@@ -1,6 +1,6 @@
 # docker_odoo_openmes
 
-Ambiente di test su una VM Debian con PostgreSQL 17, Odoo 18.0 e OpenMES, gestito da tre script bash, richiamabili da un unico punto di entrata `main.sh`:
+Ambiente di test e di produzione su una VM Debian con PostgreSQL 17, Odoo 18.0 e OpenMES, gestito da tre script bash, richiamabili da un unico punto di entrata `main.sh`:
 
 | Script | Scopo |
 |---|---|
@@ -9,7 +9,121 @@ Ambiente di test su una VM Debian con PostgreSQL 17, Odoo 18.0 e OpenMES, gestit
 | `git_repos.sh` | clona e aggiorna repository GitHub a profondità 1 |
 | `import_apps.sh` | importa i moduli Odoo scompattati nella cartella `repos_apps` |
 
-Gli script hanno due modalità, scelte con `STACK_MODE`: **test** (default), con credenziali semplici e porte aperte per comodità, e **prod**, con password casuali, HTTPS pubblico e servizi non esposti. Vedi [Test e produzione](#test-e-produzione).
+Gli script hanno due modalità, scelte con `STACK_MODE`: **test** (default), con credenziali semplici e porte aperte per comodità, e **prod**, con password casuali, HTTPS pubblico e servizi non esposti. Vedi [Installazione sulla VM](#installazione-sulla-vm) e [Test e produzione](#test-e-produzione).
+
+## Installazione sulla VM
+
+La procedura è la stessa per test e produzione: cambiano solo il file di configurazione (passo 3) e i prerequisiti di rete.
+
+### Prerequisiti
+
+- **Sistema**: Debian 12 o 13, appena installato, con un utente che può usare `sudo`. Docker viene installato dagli script.
+- **Risorse consigliate**: almeno 4 GB di RAM (8 GB per la produzione), 2 CPU e 30 GB di disco. La build di OpenMES è la fase più pesante.
+- **Rete**: accesso a Internet per scaricare pacchetti, immagini Docker e repository.
+- **Solo produzione**:
+  - due nomi di dominio, uno per Odoo e uno per OpenMES (per esempio `odoo.azienda.it` e `mes.azienda.it`), con un record DNS A (o AAAA) che punta all'IP pubblico della VM;
+  - porte 80 e 443 raggiungibili da Internet, per ottenere i certificati e servire i siti;
+  - porta 1883 raggiungibile dalla rete delle macchine, se useranno MQTT;
+  - una VM dedicata: non riusare una VM di test, perché l'admin di OpenMES viene creato solo al primo avvio e manterrebbe la password di test.
+
+### 1. Scaricare il repository
+
+Il repository va in una cartella di root, perché gli script girano come root:
+
+```
+sudo apt-get update && sudo apt-get install -y git
+sudo git clone https://github.com/feaerfiundin/docker_odoo_openmes.git /opt/stack-src
+cd /opt/stack-src
+```
+
+### 2. Preparare repository, app e moduli
+
+Tutti e tre i file sono facoltativi e si possono modificare anche dopo l'installazione.
+
+- **`repos.txt`**: i repository git da clonare in `repos_git` (formato nella sezione [git_repos.sh](#git_repossh)). Modificalo con `sudo nano /opt/stack-src/repos.txt`.
+- **App da apps.odoo.com**: scompatta ogni modulo in una cartella sulla VM, per esempio `/root/addon/<modulo>/__manifest__.py`, e indica la cartella con `-s` al passo 4.
+- **`modules.txt`**: i moduli da attivare in Odoo. L'esempio del repository contiene `mio_modulo_proprietario`, che va sostituito o tolto. Si passa con `-m` al passo 4.
+
+### 3. Configurare la modalità
+
+**Test**: nessuna configurazione, è la modalità predefinita.
+
+**Produzione**: crea il file di configurazione e impostaci modalità, domini ed email:
+
+```
+sudo install -D -m 600 -o root -g root /opt/stack-src/stack.conf.example /etc/stack/stack.conf
+sudo nano /etc/stack/stack.conf
+```
+
+```
+STACK_MODE=prod
+ODOO_DOMAIN=odoo.azienda.it
+OPENMES_DOMAIN=mes.azienda.it
+ACME_EMAIL=it@azienda.it
+```
+
+Prima di proseguire, controlla che i domini puntino alla VM: `getent hosts odoo.azienda.it` deve restituire il suo IP pubblico. Se il DNS non è pronto, l'installazione completa ugualmente, ma i certificati arrivano solo quando il DNS è corretto.
+
+### 4. Installare
+
+```
+sudo /opt/stack-src/main.sh all -m /opt/stack-src/modules.txt -s /root/addon
+```
+
+- Senza `-s`, o se la cartella non esiste, l'importazione delle app viene saltata.
+- Con `-n` si installa solo lo stack, senza repository né app: utile per una prima prova.
+- La prima esecuzione richiede parecchi minuti, soprattutto per la build di OpenMES e il download delle immagini Docker.
+- Se si interrompe per un errore, correggi la causa e rilancia lo stesso comando: i passaggi già completati vengono saltati o ripetuti senza danni.
+
+Alla fine compare un riepilogo con indirizzi e utenti. In test contiene anche le password; in produzione indica il file dove sono.
+
+### 5. Verificare
+
+```
+sudo /opt/stack-src/main.sh check          verifica di sicurezza (in prod parte anche a fine installazione)
+sudo /opt/stack-src/main.sh stack status   container attivi, stato e porte
+```
+
+Poi apri i siti:
+
+| | Test | Produzione |
+|---|---|---|
+| Odoo | `http://IP-VM:8069`, utente `odoo`, password `odoo` | `https://odoo.azienda.it`, utente `odooadmin` |
+| OpenMES | `http://IP-VM:8080`, utente `openmes`, password `openmes` | `https://mes.azienda.it`, utente `mesadmin` |
+
+In produzione le password sono in `/etc/stack/secrets.env`:
+
+```
+sudo cat /etc/stack/secrets.env
+```
+
+### 6. Dopo l'installazione (produzione)
+
+- **Salva le password**: copia il contenuto di `/etc/stack/secrets.env` in un gestore di password o in un altro luogo sicuro. Se perdi il file e la VM, perdi l'accesso.
+- **MQTT in OpenMES**: in Admin → Connettività → MQTT imposta `broker_host = mosquitto`, utente `openmes` e la password `MQTT_OPENMES_PASSWORD` del file dei segreti.
+- **Macchine e PLC**: si collegano a `mes.azienda.it:1883` con l'utente `macchine` e la password `MQTT_DEVICE_PASSWORD`.
+- **Backup**: i dati sono nei volumi Docker. Il database si esporta con `sudo docker exec stack-postgres pg_dumpall -U postgres > backup.sql`.
+
+### Aggiornare
+
+```
+cd /opt/stack-src && sudo git pull
+sudo /opt/stack-src/main.sh all -m /opt/stack-src/modules.txt     aggiorna tutto
+sudo /opt/stack-src/main.sh stack addon sync                       solo i moduli Odoo, dopo aver cambiato modules.txt
+sudo /opt/stack-src/main.sh repos update -f /opt/stack-src/repos.txt   solo i repository git
+```
+
+`all` riscarica OpenMES dal branch `OPENMES_BRANCH`, riallinea le password e riavvia i container: va lanciato quando nessuno sta lavorando.
+
+### Se qualcosa non funziona
+
+| Problema | Cosa controllare |
+|---|---|
+| Lo script si ferma con `✗` | il messaggio indica la causa; correggila e rilancia lo stesso comando |
+| Un sito non risponde | `sudo docker ps -a` per i container fermi, poi `sudo docker logs stack-odoo` (o `openmes-backend`, `stack-caddy`) |
+| HTTPS non funziona in produzione | DNS dei domini, porte 80/443 aperte; `sudo docker logs stack-caddy` mostra le richieste a Let's Encrypt |
+| Un modulo Odoo non compare | `/home/odoo/addons/da_revisionare.txt` e `dipendenze_mancanti.txt`, poi in Odoo: Impostazioni → Modalità sviluppatore → Aggiorna elenco app |
+| "lo stack è installato in modalità 'test', richiesta 'prod'" | la VM è già di test: usa una VM nuova per la produzione |
 
 ## main.sh — punto di entrata unico
 
@@ -55,15 +169,7 @@ I tre script restano utilizzabili anche direttamente, come descritto nelle sezio
 | Cookie di OpenMES | normali | `secure` (solo HTTPS) |
 | Riepilogo finale | mostra le password | indica solo dove trovarle |
 
-**Installare la produzione.** Su una VM dedicata, con i due domini che puntano al suo IP pubblico e le porte 80 e 443 raggiungibili da Internet:
-
-```
-sudo git clone https://github.com/feaerfiundin/docker_odoo_openmes.git /opt/stack-src
-sudo install -D -m 600 -o root -g root /opt/stack-src/stack.conf.example /etc/stack/stack.conf
-sudo nano /etc/stack/stack.conf          # STACK_MODE=prod, ODOO_DOMAIN, OPENMES_DOMAIN, ACME_EMAIL
-sudo /opt/stack-src/main.sh all -m modules.txt
-sudo /opt/stack-src/main.sh check
-```
+La procedura passo per passo è in [Installazione sulla VM](#installazione-sulla-vm). Dettagli sulla produzione:
 
 - **Repository in una cartella di root.** Gli script girano come root (e `git_repos.sh` anche da cron): se il repository è in una cartella modificabile da un altro utente, quell'utente può ottenere i privilegi di root. In prod lo script lo segnala.
 - **Password.** Al primo install vengono generate in `/etc/stack/secrets.env`; le esecuzioni successive le rileggono. Per cambiarne una si modifica il file e si rilancia l'installazione: PostgreSQL, Odoo e Mosquitto vengono riallineati. L'admin di OpenMES invece viene creato solo al primo avvio, quindi la sua password dopo si cambia dall'interfaccia. Sono ammessi solo lettere, cifre, `.`, `_` e `-`, almeno 16 caratteri, e mai i valori di test.
