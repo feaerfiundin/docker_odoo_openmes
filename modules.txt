@@ -267,3 +267,9 @@ sale_commission_salesman
 # INTEGRAZIONI / MES
 # ============================================================
 openmes_connector
+
+# ============================================================
+# INSTALLAZIONE GUIDATA
+# ============================================================
+# Importa modules.txt in Odoo e installa e configura i moduli uno alla volta.
+startup_setup
