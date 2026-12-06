@@ -175,7 +175,9 @@ security_check() {
     fi
     check_file_private "$POSTGRES_STACK_DIR/postgres.env" 077 "postgres.env (password del superuser)"
     check_file_private "$OPENMES_DIR/.env" 077 ".env di OpenMES"
-    if [ -f "$ODOO_STACK_DIR/odoo.conf" ]; then
+    if [ -f "$ODOO_STACK_DIR/odoo.conf" ] && [ ! -r "$ODOO_STACK_DIR/odoo.conf" ]; then
+        check_result warn "odoo.conf non leggibile da questo utente: master password e proxy_mode non verificati (esegui check con sudo)"
+    elif [ -f "$ODOO_STACK_DIR/odoo.conf" ]; then
         if grep -qE '^admin_passwd = \$pbkdf2-sha512\$' "$ODOO_STACK_DIR/odoo.conf"; then
             check_result ok "master password di Odoo salvata come hash"
         else
