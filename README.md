@@ -350,3 +350,120 @@ Dopo l'importazione, per collegare i moduli a Odoo usa `sudo ./stack.sh addon sy
 **`modules.txt`** elenca i moduli Odoo da collegare ad Active con `stack.sh addon sync`. Esempio incluso in questo repository.
 
 Entrambi i file accettano commenti con `#` all'inizio della riga. Per i moduli, gli hint `#git` e `#apps` indicano dove cercare il modulo.
+
+---
+
+## Comandi utili
+
+I comandi presuppongono il repository in `/opt/stack-src`. Quelli con `docker` richiedono `sudo`.
+
+**Stack**
+
+```
+sudo /opt/stack-src/main.sh help                      aiuto generale
+sudo /opt/stack-src/main.sh all -m /opt/stack-src/modules.txt   installa / aggiorna tutto
+sudo /opt/stack-src/main.sh stack install             solo lo stack, senza repository né app
+sudo /opt/stack-src/main.sh stack status              container, stato e porte
+sudo /opt/stack-src/main.sh stack down                ferma tutto (i dati restano)
+sudo /opt/stack-src/main.sh check                     verifica di sicurezza
+cd /opt/stack-src && sudo git pull                    aggiorna gli script
+```
+
+**Moduli Odoo, repository e app**
+
+```
+sudo /opt/stack-src/main.sh stack addon sync                       collega i moduli di modules.txt e riavvia Odoo
+sudo /opt/stack-src/main.sh stack addon list                       moduli disponibili e attivi
+sudo /opt/stack-src/main.sh stack addon link web/web_responsive    collega un modulo senza passare da modules.txt
+sudo /opt/stack-src/main.sh stack addon unlink web_responsive      scollega un modulo
+sudo nano /home/odoo/addons/modules.txt                            modifica la lista dei moduli sulla VM
+sudo cat /home/odoo/addons/da_revisionare.txt                      moduli non trovati
+sudo cat /home/odoo/addons/dipendenze_mancanti.txt                 dipendenze non disponibili
+sudo /opt/stack-src/main.sh repos update -f /opt/stack-src/repos.txt              aggiorna i repository git
+sudo /opt/stack-src/main.sh repos install -f /opt/stack-src/repos.txt -auto yes   aggiornamento settimanale da cron
+sudo /opt/stack-src/main.sh apps -n -s /root/addon                 simula l'importazione delle app
+```
+
+**Container e log**
+
+```
+sudo docker ps -a                                     tutti i container, anche quelli fermi
+sudo docker logs -f stack-odoo                        log di Odoo in tempo reale (Ctrl+C per uscire)
+sudo docker logs --tail 100 openmes-backend           ultime righe del log di OpenMES
+sudo docker logs stack-caddy                          proxy e certificati (solo prod)
+sudo docker restart stack-odoo                        riavvia un container
+sudo docker stats --no-stream                         CPU e memoria per container
+sudo docker system df                                 spazio occupato da immagini e volumi
+sudo docker image prune                               elimina le immagini non più usate
+```
+
+Container: `stack-postgres`, `stack-odoo`, `stack-caddy` (prod), `openmes-backend`, `openmes-reverb`, `openmes-queue-worker`, `openmes-mqtt-listener`, `openmes-mosquitto`, `openmes-caddy` (test).
+
+**PostgreSQL**
+
+```
+sudo docker exec -it stack-postgres psql -U postgres            console SQL (\l elenca i database, \q esce)
+sudo docker exec -it stack-postgres psql -U postgres -d odoo    console sul database odoo
+sudo docker exec stack-postgres pg_dumpall -U postgres > backup.sql            backup di tutti i database
+sudo docker exec stack-postgres pg_dump -U postgres -Fc odoo > odoo.dump       backup del solo database odoo
+```
+
+Ripristino di un database (ferma prima l'applicazione che lo usa):
+
+```
+sudo docker stop stack-odoo
+sudo docker exec -i stack-postgres pg_restore -U postgres -d odoo --clean --if-exists < odoo.dump
+sudo docker start stack-odoo
+```
+
+**Odoo**
+
+```
+sudo docker exec -it stack-odoo odoo shell -d odoo --no-http                           shell Python di Odoo
+sudo docker exec stack-odoo odoo -d odoo -u nome_modulo --stop-after-init --no-http   aggiorna un modulo
+sudo docker restart stack-odoo                                                        poi riavvia Odoo
+```
+
+Backup dei file allegati di Odoo (filestore), oltre al database:
+
+```
+sudo docker run --rm -v stack-odoo_odoo-data:/data -v "$PWD":/backup alpine tar czf /backup/odoo-filestore.tgz -C /data .
+```
+
+**OpenMES**
+
+```
+sudo docker exec -it openmes-backend php artisan tinker          console di Laravel
+sudo docker exec openmes-backend php artisan migrate:status      stato delle migrazioni
+sudo docker exec openmes-backend php artisan queue:failed        job in coda falliti
+sudo docker restart openmes-queue-worker openmes-mqtt-listener   riavvia coda e listener MQTT
+```
+
+**MQTT**
+
+```
+sudo docker exec openmes-mosquitto mosquitto_sub -h localhost -t '#' -v                          test: tutti i messaggi
+sudo docker exec -it openmes-mosquitto mosquitto_sub -h localhost -t '#' -v -u openmes -P PASSWORD   prod: con utente e password
+sudo docker logs --tail 50 openmes-mosquitto                                                     connessioni e accessi rifiutati
+```
+
+In prod la password passata con `-P` resta visibile nella lista dei processi finché il comando è attivo: usalo solo per prove brevi.
+
+**Password (produzione)**
+
+```
+sudo cat /etc/stack/secrets.env                                    tutte le password
+sudo grep '^ODOO_ADMIN_PASSWORD=' /etc/stack/secrets.env | cut -d= -f2   una sola password
+sudo nano /etc/stack/secrets.env                                   cambia una password...
+sudo /opt/stack-src/main.sh stack install                          ...e riallinea PostgreSQL, Odoo e Mosquitto
+```
+
+La password dell'admin di OpenMES si cambia invece dall'interfaccia di OpenMES, perché l'admin viene creato solo al primo avvio.
+
+**Certificati e proxy (produzione)**
+
+```
+sudo docker exec stack-caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile   ricarica la configurazione
+sudo docker logs stack-caddy 2>&1 | grep -i -E 'certificate|acme|error'                       stato dei certificati
+curl -sI https://odoo.azienda.it | head -1                                                    risposta HTTPS
+```
