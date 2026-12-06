@@ -34,11 +34,9 @@ base_search_mail_content
 password_security
 disable_odoo_online
 remove_odoo_enterprise
-web_advanced_search
 web_dialog_size
 web_environment_ribbon
 web_favicon
-web_listview_range_select
 web_m2x_options
 web_no_bubble
 web_pivot_computed_measure
@@ -47,14 +45,12 @@ web_responsive
 web_responsive_company_color
 web_search_with_and
 web_tree_many2one_clickable
-mail_activity_plan
 
 # Base - già presenti / da mantenere
 server_environment
 base_technical_features
 base_exception
 sequence_reset_period
-mcp_server
 
 # ============================================================
 # CONTABILITÀ E FINANZA - Must have
@@ -194,7 +190,6 @@ quality_control_mrp_oca
 quality_control_stock_oca
 mgmtsystem_nonconformity_quality_control_oca
 mrp_lot_number_propagation
-stock_mrp_traceability_list
 mgmtsystem_hazard
 document_page_environment_manual
 document_page_environmental_aspect
