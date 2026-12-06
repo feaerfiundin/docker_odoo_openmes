@@ -166,6 +166,7 @@ I tre script restano utilizzabili anche direttamente, come descritto nelle sezio
 | PostgreSQL | porta 5432 aperta | nessuna porta: solo rete Docker interna |
 | MQTT | anonimo, porte 1883 e 9001 (WebSocket) | solo con utente e password (`macchine` per i dispositivi, `openmes` per OpenMES), porta 1883, nessun WebSocket |
 | Master password Odoo | hash pbkdf2 in `odoo.conf` | hash pbkdf2 in `odoo.conf`, `proxy_mode` attivo |
+| `odoo.conf` | root, gruppo `stack-odoo-conf` (senza membri, aggiunto solo al container Odoo), 640 | come in test |
 | Cookie di OpenMES | normali | `secure` (solo HTTPS) |
 | Riepilogo finale | mostra le password | indica solo dove trovarle |
 
@@ -176,7 +177,7 @@ La procedura passo per passo è in [Installazione sulla VM](#installazione-sulla
 - **Configurazione.** `/etc/stack/stack.conf` deve appartenere a root e non essere scrivibile da altri, altrimenti gli script si rifiutano di leggerlo. Le variabili d'ambiente hanno la precedenza sul file.
 - **Modalità bloccata.** La modalità viene registrata alla prima installazione (`/opt/stack/.mode`). Un `install` in test su una VM di produzione viene rifiutato, perché riaprirebbe le porte e rimetterebbe le password note. Per forzare il cambio: `STACK_FORCE_MODE=1`.
 - **MQTT.** Le macchine si collegano a `OPENMES_DOMAIN:1883` con l'utente `macchine`. La connessione non è cifrata: le credenziali viaggiano in chiaro sulla rete tra macchine e VM.
-- **Verifica.** `sudo ./main.sh check` (o `stack.sh check`) controlla permessi dei file con password, password di test o corte, master password di Odoo in chiaro, accesso anonimo a MQTT, porte pubblicate (in prod sono ammesse solo 80, 443 e 1883) e proprietà del repository. In prod viene eseguito anche alla fine dell'installazione.
+- **Verifica.** `sudo ./main.sh check` (o `stack.sh check`) controlla permessi dei file con password, il gruppo di `odoo.conf` (deve essere `stack-odoo-conf`, senza membri), password di test o corte, master password di Odoo in chiaro, accesso anonimo a MQTT, porte pubblicate (in prod sono ammesse solo 80, 443 e 1883) e proprietà del repository. In prod viene eseguito anche alla fine dell'installazione.
 - **Firewall.** Le porte pubblicate da Docker scavalcano `ufw`: per questo in prod lo stack pubblica solo 80, 443 e 1883. Per l'SSH della VM resta valido il firewall del sistema o del provider.
 
 ## Struttura del repository

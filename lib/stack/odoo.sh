@@ -86,19 +86,31 @@ print(CryptContext(schemes=["pbkdf2_sha512"]).hash(sys.stdin.read()))'
 }
 
 #######################################
-# Restituisce il GID dell'utente con cui gira Odoo nell'immagine, per rendere
-# odoo.conf leggibile dal container ma non da tutti.
+# Crea, se manca, il gruppo di sistema ODOO_CONF_GROUP e ne restituisce il GID.
+# Il gruppo serve solo a far leggere odoo.conf al container (group_add):
+# se qualcuno ne è membro sull'host, potrebbe leggere le password.
+# Globali:
+#   ODOO_CONF_GROUP
 # Output:
 #   il GID su stdout
+# Esce:
+#   con codice 1 se il gruppo non si può creare
 #######################################
-odoo_container_gid() {
-    docker run --rm --entrypoint id "$ODOO_BASE_IMAGE" -g
+ensure_odoo_conf_group() {
+    if ! getent group "$ODOO_CONF_GROUP" >/dev/null; then
+        groupadd --system "$ODOO_CONF_GROUP" || die "impossibile creare il gruppo $ODOO_CONF_GROUP"
+    fi
+    local members
+    members="$(getent group "$ODOO_CONF_GROUP" | cut -d: -f4)"
+    [ -z "$members" ] || warn "il gruppo $ODOO_CONF_GROUP ha membri ($members): possono leggere odoo.conf"
+    getent group "$ODOO_CONF_GROUP" | cut -d: -f3
 }
 
 #######################################
 # Genera odoo.conf, Dockerfile, docker-compose.yml e l'overlay di test.
 # odoo.conf contiene la password del database e l'hash della master password:
-# appartiene a root, gruppo dell'utente del container, permessi 640.
+# appartiene a root, gruppo ODOO_CONF_GROUP, permessi 640. Il container Odoo
+# riceve quel gruppo come gruppo supplementare, quindi è l'unico a leggerlo.
 # requirements.txt viene creato vuoto solo se non esiste, perché lo aggiorna
 # `addon sync`.
 # Globali:
@@ -106,24 +118,24 @@ odoo_container_gid() {
 #######################################
 write_odoo_config() {
     local dir="$ODOO_STACK_DIR" tpl="$TEMPLATES_DIR/odoo"
-    local ODOO_MASTER_HASH ODOO_PROXY_MODE gid
+    local ODOO_MASTER_HASH ODOO_PROXY_MODE ODOO_CONF_GID
     mkdir -p "$dir"
     [ -f "$dir/requirements.txt" ] || : > "$dir/requirements.txt"
 
     ODOO_MASTER_HASH="$(odoo_master_hash)" || die "impossibile calcolare l'hash della master password"
     [[ "$ODOO_MASTER_HASH" == '$pbkdf2-sha512$'* ]] || die "hash della master password non valido"
     if is_prod; then ODOO_PROXY_MODE=True; else ODOO_PROXY_MODE=False; fi
-    gid="$(odoo_container_gid)" || die "impossibile leggere il gruppo dell'utente Odoo nell'immagine"
+    ODOO_CONF_GID="$(ensure_odoo_conf_group)" || exit 1
     (umask 077; render_template "$tpl/odoo.conf" "$dir/odoo.conf" \
         PG_ODOO_PASSWORD ODOO_MASTER_HASH ODOO_PROXY_MODE)
-    chown "root:$gid" "$dir/odoo.conf"
+    chown "root:$ODOO_CONF_GID" "$dir/odoo.conf"
     chmod 640 "$dir/odoo.conf"
 
     render_template "$tpl/Dockerfile" "$dir/Dockerfile" ODOO_BASE_IMAGE
     # Le cartelle dei moduli sono montate con il loro nome: così i link relativi
     # ../repos_git/... in active funzionano anche dentro il container.
     render_template "$tpl/docker-compose.yml" "$dir/docker-compose.yml" \
-        ODOO_IMAGE ODOO_PORT ODOO_ACTIVE ODOO_REPOS_GIT ODOO_REPOS_APPS
+        ODOO_IMAGE ODOO_PORT ODOO_ACTIVE ODOO_REPOS_GIT ODOO_REPOS_APPS ODOO_CONF_GID
     write_test_overlay "$tpl/docker-compose.test.yml" "$dir/docker-compose.yml" ODOO_PORT
 }
 

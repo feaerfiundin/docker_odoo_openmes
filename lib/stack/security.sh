@@ -129,7 +129,7 @@ published_ports() {
 # `check`: verifica la sicurezza dell'installazione in funzione e stampa un
 # esito per ogni controllo. In test segnala come avvisi ciò che in prod
 # sarebbe un errore.
-# Controlli: modalità, file dei segreti, permessi di odoo.conf, .env e passwd
+# Controlli: modalità, file dei segreti, permessi e gruppo di odoo.conf, .env e passwd
 # di Mosquitto, password di test in prod, porte pubblicate, accesso anonimo
 # a MQTT, master password di Odoo in chiaro, proprietà del repository.
 # Ritorna:
@@ -161,6 +161,18 @@ security_check() {
     fi
 
     check_file_private "$ODOO_STACK_DIR/odoo.conf" 027 "odoo.conf (password del database)"
+    if [ -f "$ODOO_STACK_DIR/odoo.conf" ]; then
+        local conf_group conf_members
+        conf_group="$(stat -c '%G' "$ODOO_STACK_DIR/odoo.conf")"
+        conf_members="$(getent group "$conf_group" | cut -d: -f4)"
+        if [ "$conf_group" != "$ODOO_CONF_GROUP" ]; then
+            check_result "$sev_prod" "odoo.conf appartiene al gruppo '$conf_group' invece di '$ODOO_CONF_GROUP'${conf_members:+ (membri: $conf_members)}"
+        elif [ -n "$conf_members" ]; then
+            check_result "$sev_prod" "il gruppo $ODOO_CONF_GROUP ha membri ($conf_members) che possono leggere odoo.conf"
+        else
+            check_result ok "odoo.conf leggibile solo da root e dal container Odoo (gruppo $ODOO_CONF_GROUP senza membri)"
+        fi
+    fi
     check_file_private "$POSTGRES_STACK_DIR/postgres.env" 077 "postgres.env (password del superuser)"
     check_file_private "$OPENMES_DIR/.env" 077 ".env di OpenMES"
     if [ -f "$ODOO_STACK_DIR/odoo.conf" ]; then

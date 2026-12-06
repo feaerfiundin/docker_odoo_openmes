@@ -15,6 +15,8 @@ services:
       - ${ODOO_ACTIVE}:/mnt/extra-addons:ro
       - ${ODOO_REPOS_GIT}:/mnt/repos_git:ro
       - ${ODOO_REPOS_APPS}:/mnt/repos_apps:ro
+    # Gruppo che può leggere odoo.conf (root:stack-odoo-conf, permessi 640).
+    group_add: ["${ODOO_CONF_GID}"]
     networks: [stack]
     restart: unless-stopped
 volumes:

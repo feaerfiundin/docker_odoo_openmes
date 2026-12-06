@@ -106,6 +106,13 @@ MOSQUITTO_CONTAINER=openmes-mosquitto
 # UID/GID dell'utente mosquitto nell'immagine eclipse-mosquitto.
 MOSQUITTO_UID=1883
 
+# Gruppo di sistema dedicato che può leggere odoo.conf: viene aggiunto al
+# container Odoo (group_add) e non deve avere membri sull'host. Non si usa
+# il GID dell'utente del container, che sull'host può coincidere con un
+# gruppo esistente (per esempio netdev) e renderebbe il file leggibile ai
+# suoi membri.
+ODOO_CONF_GROUP=stack-odoo-conf
+
 #######################################
 # Verifica se lo stack è in modalità produzione.
 # Ritorna:
