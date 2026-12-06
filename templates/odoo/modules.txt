@@ -1,0 +1,4 @@
+# Moduli Odoo da caricare, uno per riga.
+# Cartella di ricerca facoltativa: "modulo #git" oppure "#apps modulo".
+# Senza hint vince git; le dipendenze vengono risolte automaticamente.
+# Lascia le righe che iniziano con # come commento.

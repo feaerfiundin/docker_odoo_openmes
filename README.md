@@ -1,14 +1,73 @@
 # docker_odoo_openmes
 
-Ambiente di test su una VM Debian con PostgreSQL 17, Odoo 18.0 e OpenMES, gestito da tre script bash:
+Ambiente di test su una VM Debian con PostgreSQL 17, Odoo 18.0 e OpenMES, gestito da tre script bash, richiamabili da un unico punto di entrata `main.sh`:
 
 | Script | Scopo |
 |---|---|
+| `main.sh` | punto di entrata unico: esegue i tre script insieme (`all`) o separatamente |
 | `stack.sh` | installa e configura tutto lo stack, e gestisce i moduli Odoo |
 | `git_repos.sh` | clona e aggiorna repository GitHub a profondità 1 |
 | `import_apps.sh` | importa i moduli Odoo scompattati nella cartella `repos_apps` |
 
 Gli script sono pensati per un ambiente di **test**. Le credenziali sono volutamente semplici e non vanno usate in produzione.
+
+## main.sh — punto di entrata unico
+
+**Tutto insieme.** `all` installa o aggiorna lo stack, clona i repository di `repos.txt`, importa le app scompattate e collega i moduli in un solo passaggio. I repository e le app vengono aggiunti prima del sync, così il sync dei moduli avviene una volta sola, con tutti i moduli già presenti.
+
+```
+sudo ./main.sh all                                 usa repos.txt del repository e la sorgente app predefinita
+sudo ./main.sh all -m modules.txt                  installa anche questa lista di moduli sulla VM
+sudo ./main.sh all -f altri_repos.txt -s /percorso/app
+sudo ./main.sh all -n                              solo lo stack, senza repository né app
+```
+
+| Opzione | Default | Significato |
+|---|---|---|
+| `-f repos.txt` | `repos.txt` nella cartella del repository | repository da clonare in `repos_git` |
+| `-s SRC` | `/home/ammstanc/addon` | app scompattate da importare in `repos_apps`; se la cartella non esiste, la fase viene saltata |
+| `-m modules.txt` | nessuno | copiato in `/home/odoo/addons/modules.txt` prima del sync; la lista precedente, se diversa, viene salvata come `modules.txt.AAAAMMGG-HHMMSS` |
+| `-n` | | salta repository e app |
+
+Ordine delle fasi: pacchetti e Docker, utente `odoo`, rete, PostgreSQL, repository OCA, repository di `repos.txt`, app, Odoo, lista dei moduli, sync, OpenMES, riepilogo. Il file dei repository viene controllato prima di iniziare. Un repository che non si riesce a clonare, o un'app che non si riesce a importare, produce un avviso ma non ferma l'installazione. `all` è ripetibile come `stack.sh install`.
+
+**Script singoli.** Gli altri gruppi passano gli argomenti allo script originale, che si comporta come se fosse lanciato direttamente:
+
+```
+sudo ./main.sh stack install | addon sync | addon list | status | down    come stack.sh
+sudo ./main.sh repos clone|update|install -f repos.txt [-d DIR] [-auto yes|no]   come git_repos.sh
+sudo ./main.sh apps [-n] [-s SRC] [-d DST]                                come import_apps.sh
+./main.sh help
+```
+
+I tre script restano utilizzabili anche direttamente, come descritto nelle sezioni seguenti.
+
+## Struttura del repository
+
+Gli script in radice contengono solo l'interfaccia a riga di comando. La logica è nelle librerie in `lib/`, quindi sulla VM va copiato o clonato **l'intero repository**, non solo i file `.sh`. Gli script trovano `lib/`, `templates/` e `tools/` partendo dal proprio percorso, anche se lanciati tramite un link simbolico.
+
+```
+main.sh                                  punto di entrata unico (all, stack, repos, apps)
+stack.sh, git_repos.sh, import_apps.sh   punti d'ingresso dei singoli script (opzioni, aiuto, main)
+lib/
+  common.sh            messaggi, controlli root, run_as, wait_for, render_template
+  git_repos.sh         lettura di repos.txt, clone/update, cron
+  import_apps.sh       copia verificata dei moduli in repos_apps
+  stack/
+    config.sh          variabili di configurazione e percorsi
+    system.sh          pacchetti, Docker, utente odoo, rete Docker
+    postgres.sh        container PostgreSQL, ruoli e database
+    odoo.sh            configurazione, immagine e avvio di Odoo
+    addons.sh          repository OCA e comando addon (sync, list, link, unlink)
+    openmes.sh         sorgente, configurazione e avvio di OpenMES
+    control.sh         status, down, riepilogo finale
+templates/             file generati da stack.sh (compose, odoo.conf, Dockerfile, .env, mosquitto.conf)
+tools/resolve_addons.py  risolutore dei moduli e delle dipendenze usato da addon sync
+```
+
+Ogni funzione ha un commento d'intestazione con scopo, argomenti, variabili globali usate e valore di ritorno.
+
+Nei template, le variabili nella forma `${NOME}` vengono sostituite da `render_template` solo se elencate nella chiamata. Le altre restano invariate: in `templates/openmes/docker-compose.stack.yml` le risolve docker compose leggendo il file `.env`.
 
 ## Architettura
 
@@ -48,10 +107,10 @@ sudo ./stack.sh down                     ferma tutto, dati conservati
 | `OPENMES_REPO` | `https://github.com/Mes-Open/OpenMES.git` | repository da cui compilare OpenMES (per usare un fork) |
 | `OPENMES_HTTP_PORT` | `8080` | porta HTTP di OpenMES |
 | `OPENMES_HTTPS_PORT` | `8443` | porta HTTPS di OpenMES |
-| `ODOO_VERSION` | `18.0` | versione dell'immagine Odoo |
+| `ODOO_VERSION` | `18.0` | versione dell'immagine Odoo, usata anche come base dell'immagine derivata |
 | `ODOO_PORT` | `8069` | porta di Odoo |
 
-I repository OCA clonati all'installazione sono nell'array `OCA_REPOS` in cima allo script (default: `OCA/web`, `OCA/server-tools`).
+I repository OCA clonati all'installazione sono nell'array `OCA_REPOS` in `lib/stack/config.sh` (default: `OCA/web`, `OCA/server-tools`).
 
 **File gestiti in `/home/odoo/addons`**
 

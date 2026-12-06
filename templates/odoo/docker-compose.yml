@@ -1,0 +1,23 @@
+name: stack-odoo
+services:
+  odoo:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ${ODOO_IMAGE}
+    container_name: stack-odoo
+    ports:
+      - "${ODOO_PORT}:8069"
+    volumes:
+      - odoo-data:/var/lib/odoo
+      - ./odoo.conf:/etc/odoo/odoo.conf
+      - ${ODOO_ACTIVE}:/mnt/extra-addons
+      - ${ODOO_REPOS_GIT}:/mnt/repos_git
+      - ${ODOO_REPOS_APPS}:/mnt/repos_apps
+    networks: [stack]
+    restart: unless-stopped
+volumes:
+  odoo-data:
+networks:
+  stack:
+    external: true
