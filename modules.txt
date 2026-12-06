@@ -1,23 +1,274 @@
-# modules.txt — moduli Odoo da collegare alla cartella active con stack.sh
-#
-# Formato: un nome tecnico per riga (il nome della cartella del modulo, non il nome commerciale).
-#   nome_modulo            cerca in repos_git e repos_apps
-#   nome_modulo #git       cerca solo nei repository git
-#   nome_modulo #apps      cerca solo nelle app scompattate
-#
-# Le dipendenze vengono aggiunte automaticamente, ricorsivamente.
-# I moduli non trovati finiscono in da_revisionare.txt.
-# Le dipendenze non disponibili finiscono in dipendenze_mancanti.txt.
-# Le righe che iniziano con # sono commenti e vengono ignorate.
-#
-# Esempio d'uso:
-#   sudo ./stack.sh addon sync
+# Moduli Odoo 18.0 OCA da caricare, uno per riga.
+# Cartella di ricerca facoltativa: modulo #git oppure #apps modulo.
+# Senza hint vince git; le dipendenze vengono risolte automaticamente.
+# Le righe che iniziano con # sono commenti.
 
-# OCA — dai repository in repos_git
-web_responsive
-queue_job
+# ============================================================
+# DIPENDENZE OCA DA INCLUDERE
+# ============================================================
+# Le dipendenze dei moduli core di Odoo sono escluse.
+# Queste dipendenze OCA sono richieste direttamente o indirettamente
+# dai moduli selezionati e vanno installate prima dei moduli funzionali.
+
+report_xlsx
+date_range
 mis_builder
+account_budget_oca
 
-# Modulo proprietario, già scompattato in repos_apps (il nome è solo un esempio)
-mio_modulo_proprietario #apps
+# ============================================================
+# BASE / PLATFORM - Must have
+# ============================================================
+partner_contact_access_link
+partner_firstname
+queue_job
+auditlog
+base_name_search_improved
+date_range
+server_action_mass_edit
+document_url
+mail_debrand
+mail_tracking
+base_search_mail_content
 
+# Base - consigliati ma valutare prima impatto UI/UX
+password_security
+disable_odoo_online
+remove_odoo_enterprise
+web_advanced_search
+web_dialog_size
+web_environment_ribbon
+web_favicon
+web_listview_range_select
+web_m2x_options
+web_no_bubble
+web_pivot_computed_measure
+web_refresher
+web_responsive
+web_responsive_company_color
+web_search_with_and
+web_tree_many2one_clickable
+mail_activity_plan
+
+# Base - già presenti / da mantenere
+server_environment
+base_technical_features
+base_exception
+sequence_reset_period
+mcp_server
+
+# ============================================================
+# CONTABILITÀ E FINANZA - Must have
+# ============================================================
+account_analytic_required
+partner_statement
+account_asset_management
+account_chart_update
+account_journal_lock_date
+account_lock_date_update
+account_move_line_tax_editable
+account_usability
+account_reconcile_oca
+account_reconcile_model_oca
+account_statement_base
+currency_rate_update
+mis_builder
+mis_builder_budget
+account_financial_report
+date_range_account
+
+# Contabilità - già presenti / specifiche Italia
+l10n_it_abicab
+l10n_it_account
+l10n_it_account_invoice_start_end_dates
+l10n_it_account_stamp
+l10n_it_account_vat_period_end_settlement
+l10n_it_asset_management
+l10n_it_ateco
+l10n_it_bill_of_entry
+l10n_it_central_journal_reportlab
+l10n_it_currency_rate_update_boi
+l10n_it_delivery_note
+l10n_it_delivery_note_batch
+l10n_it_delivery_note_customer_code
+l10n_it_delivery_note_order_link
+l10n_it_edi_doi_extension
+l10n_it_edi_doi_extension_vat_registry
+l10n_it_edi_extension
+l10n_it_edi_pec
+l10n_it_edi_related_document
+l10n_it_edi_sdi
+l10n_it_edi_sender_partner
+l10n_it_edi_td29
+l10n_it_financial_statement_eu
+l10n_it_fiscalcode_sale
+l10n_it_intrastat
+l10n_it_intrastat_statement
+l10n_it_location_nuts
+l10n_it_riba_oca
+l10n_it_vat_registries
+l10n_it_vat_settlement_date
+account_budget_oca
+account_credit_control
+account_invoice_overdue_warn
+account_invoice_overdue_reminder
+stock_period_evaluation
+
+# ============================================================
+# VENDITE - Must have
+# ============================================================
+portal_sale_order_search
+sale_cancel_reason
+sale_commercial_partner
+sale_delivery_state
+sale_fixed_discount
+sale_order_archive
+sale_order_line_delivery_state
+sale_order_line_input
+sale_order_line_menu
+sale_order_line_price_history
+sale_report_salesperson_from_partner
+
+# Vendite - già presenti / da mantenere
+product_customerinfo
+product_customerinfo_sale
+
+# ============================================================
+# ACQUISTI - Must have
+# ============================================================
+partner_supplierinfo_smartbutton
+product_supplier_code_purchase
+purchase_cancel_reason
+purchase_default_terms_conditions
+purchase_order_archive
+purchase_order_line_menu
+purchase_last_price_info
+purchase_advance_payment
+purchase_commercial_partner
+purchase_order_line_stock_available
+purchase_request
+purchase_tag
+
+# ============================================================
+# PROGETTI - Must have
+# ============================================================
+project_parent
+project_pivot
+project_task_add_very_high
+project_task_name_with_id
+project_task_description_template
+project_task_default_stage
+project_timeline
+project_timesheet_time_control
+
+# Progetti - già presente / da mantenere
+project_budget
+
+# ============================================================
+# MAGAZZINO E LOGISTICA - Must have
+# ============================================================
+product_attribute_archive
+product_attribute_value_menu
+product_category_active
+product_code_mandatory
+product_code_unique
+product_dimension
+product_logistics_uom
+product_lot_sequence
+purchase_stock_picking_invoice_link
+sale_line_returned_qty
+sale_stock_picking_invoice_link
+stock_change_qty_reason
+stock_inventory
+stock_move_line_dates
+stock_no_negative
+stock_picking_invoice_link
+stock_picking_origin_reference
+stock_picking_show_backorder
+stock_restrict_immediate_adjustment
+
+# ============================================================
+# QUALITÀ, TRACCIABILITÀ E QMS
+# ============================================================
+quality_control_oca
+quality_control_mrp_oca
+quality_control_stock_oca
+mgmtsystem_nonconformity_quality_control_oca
+mrp_lot_number_propagation
+stock_mrp_traceability_list
+mgmtsystem_hazard
+document_page_environment_manual
+document_page_environmental_aspect
+document_page_work_instruction
+document_page_approval
+mgmtsystem_environment
+mgmtsystem
+mgmtsystem_quality
+mgmtsystem_nonconformity
+mgmtsystem_action
+mgmtsystem_audit
+mgmtsystem_review
+document_page_quality_manual
+
+# ============================================================
+# MRP E PIANIFICAZIONE PRODUZIONE
+# ============================================================
+mrp_multi_level
+mrp_multi_level_estimate
+mrp_warehouse_calendar
+mrp_bom_hierarchy
+mrp_bom_tracking
+mrp_bom_note
+mrp_bom_image
+mrp_bom_component_menu
+mrp_propagate_lot_info
+mrp_bom_warn_message_oca
+mrp_bom_location
+mrp_workorder_sequence
+mrp_production_note
+mrp_attachment_mgmt
+mrp_tag
+mrp_sale_info
+mrp_production_back_to_draft
+
+# ============================================================
+# MANUTENZIONE
+# ============================================================
+base_maintenance
+base_maintenance_group
+maintenance_plan
+maintenance_plan_activity
+maintenance_location
+maintenance_equipment_category_hierarchy
+maintenance_equipment_status
+maintenance_equipment_tags
+maintenance_equipment_ref
+maintenance_equipment_sequence
+maintenance_equipment_certification
+maintenance_product
+maintenance_timesheet
+maintenance_timesheet_time_control
+maintenance_request_employee
+maintenance_request_sequence
+maintenance_request_tags
+maintenance_request_purchase
+maintenance_request_repair
+maintenance_project
+
+# ============================================================
+# PROVVIGIONI / COMMISSIONI - OCA commission
+# ============================================================
+commission_oca
+account_commission_oca
+commission_formula_oca
+hr_commission_oca
+sale_commission_oca
+sale_commission_margin_oca
+sale_commission_oca_product_criteria
+sale_commission_oca_product_criteria_semaphore
+sale_commission_pricelist_oca
+sale_commission_salesman
+
+# ============================================================
+# INTEGRAZIONI / MES
+# ============================================================
+openmes_connector

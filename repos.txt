@@ -1,24 +1,270 @@
-# repos.txt — repository GitHub da clonare con git_repos.sh
-#
-# Formato: una riga per repository, con repository e branch separati da uno spazio.
-#   owner/repo  branch            es. OCA/web 18.0
-#   URL         branch            es. https://github.com/OCA/server-tools.git 18.0
-#
-# Usa il branch della versione di Odoo che stai installando (18.0 per Odoo 18).
-# Le righe che iniziano con # sono commenti e vengono ignorate.
-# Un repository per riga: lo stesso repository su due branch diversi non è supportato.
-#
-# Esempio d'uso:
-#   sudo ./git_repos.sh clone -f repos.txt -d /home/odoo/addons/repos_git
+# Repository GitHub dei moduli elencati in modules_rev.txt.
+# Formato: <repository.git> <branch>
+# Branch richiesto: 18.0
 
-# OCA — moduli di utilità e di backend
-OCA/web 18.0
-OCA/server-tools 18.0
-OCA/queue 18.0
+# ATTENZIONE - moduli non trovati / da verificare:
+# openmes_connector: non risulta un addon OCA standard nel branch 18.0; verificare il repository/fornitore originale
+# mcp_server: non risulta un addon OCA standard nel branch 18.0; in OCA/ai esiste ai_oca_mcp
 
-# OCA — reporting e contabilità
-OCA/mis-builder 18.0
-OCA/account-financial-tools 18.0
+# Dipendenze OCA
+https://github.com/OCA/reporting-engine.git 18.0
+#   - report_xlsx
+#   - Dipendenza di mis_builder e account_financial_report
 
-# Localizzazione italiana, con URL completo
+https://github.com/OCA/mis-builder.git 18.0
+#   - mis_builder
+#   - mis_builder_budget
+#   - Dipendenze OCA: report_xlsx, date_range
+
+https://github.com/OCA/account-budgeting.git 18.0
+#   - account_budget_oca
+#   - Dipendenza di project_budget
+
+# Base / Platform
+https://github.com/OCA/partner-contact.git 18.0
+#   - partner_contact_access_link
+#   - partner_firstname
+
+https://github.com/OCA/queue.git 18.0
+#   - queue_job
+
+https://github.com/OCA/server-tools.git 18.0
+#   - auditlog
+#   - date_range
+#   - server_action_mass_edit
+#   - document_url
+#   - mail_debrand
+#   - mail_tracking
+#   - base_search_mail_content
+#   - password_security
+#   - disable_odoo_online
+#   - remove_odoo_enterprise
+#   - server_environment
+#   - base_technical_features
+#   - base_exception
+#   - sequence_reset_period
+
+https://github.com/OCA/web.git 18.0
+#   - base_name_search_improved
+#   - web_advanced_search
+#   - web_dialog_size
+#   - web_environment_ribbon
+#   - web_favicon
+#   - web_listview_range_select
+#   - web_m2x_options
+#   - web_no_bubble
+#   - web_pivot_computed_measure
+#   - web_refresher
+#   - web_responsive
+#   - web_responsive_company_color
+#   - web_search_with_and
+#   - web_tree_many2one_clickable
+
+https://github.com/OCA/mail.git 18.0
+#   - mail_activity_plan
+
+# Contabilità e finanza
+https://github.com/OCA/account-financial-tools.git 18.0
+#   - account_analytic_required
+#   - account_asset_management
+#   - account_chart_update
+#   - account_journal_lock_date
+#   - account_lock_date_update
+#   - account_move_line_tax_editable
+#   - account_usability
+#   - account_reconcile_oca
+#   - account_reconcile_model_oca
+#   - account_statement_base
+#   - currency_rate_update
+#   - account_credit_control
+#   - account_invoice_overdue_warn
+#   - account_invoice_overdue_reminder
+
+https://github.com/OCA/account-financial-reporting.git 18.0
+#   - account_financial_report
+#   - partner_statement
+#   - Dipendenze OCA: mis_builder, report_xlsx, date_range
+
+https://github.com/OCA/date-range.git 18.0
+#   - date_range_account
+
 https://github.com/OCA/l10n-italy.git 18.0
+#   - l10n_it_abicab
+#   - l10n_it_account
+#   - l10n_it_account_invoice_start_end_dates
+#   - l10n_it_account_stamp
+#   - l10n_it_account_vat_period_end_settlement
+#   - l10n_it_asset_management
+#   - l10n_it_ateco
+#   - l10n_it_bill_of_entry
+#   - l10n_it_central_journal_reportlab
+#   - l10n_it_currency_rate_update_boi
+#   - l10n_it_delivery_note
+#   - l10n_it_delivery_note_batch
+#   - l10n_it_delivery_note_customer_code
+#   - l10n_it_delivery_note_order_link
+#   - l10n_it_edi_doi_extension
+#   - l10n_it_edi_doi_extension_vat_registry
+#   - l10n_it_edi_extension
+#   - l10n_it_edi_pec
+#   - l10n_it_edi_related_document
+#   - l10n_it_edi_sdi
+#   - l10n_it_edi_sender_partner
+#   - l10n_it_edi_td29
+#   - l10n_it_financial_statement_eu
+#   - l10n_it_fiscalcode_sale
+#   - l10n_it_intrastat
+#   - l10n_it_intrastat_statement
+#   - l10n_it_location_nuts
+#   - l10n_it_riba_oca
+#   - l10n_it_vat_registries
+#   - l10n_it_vat_settlement_date
+
+# Vendite
+https://github.com/OCA/sale-workflow.git 18.0
+#   - portal_sale_order_search
+#   - sale_cancel_reason
+#   - sale_commercial_partner
+#   - sale_delivery_state
+#   - sale_fixed_discount
+#   - sale_order_archive
+#   - sale_order_line_delivery_state
+#   - sale_order_line_input
+#   - sale_order_line_menu
+#   - sale_order_line_price_history
+#   - sale_report_salesperson_from_partner
+
+https://github.com/OCA/stock-logistics-workflow.git 18.0
+#   - product_customerinfo
+#   - product_customerinfo_sale
+#   - stock_period_evaluation
+#   - stock_change_qty_reason
+#   - stock_inventory
+#   - stock_move_line_dates
+#   - stock_no_negative
+#   - stock_picking_invoice_link
+#   - stock_picking_origin_reference
+#   - stock_picking_show_backorder
+#   - stock_restrict_immediate_adjustment
+#   - sale_stock_picking_invoice_link
+#   - purchase_stock_picking_invoice_link
+#   - sale_line_returned_qty
+
+# Acquisti
+https://github.com/OCA/purchase-workflow.git 18.0
+#   - partner_supplierinfo_smartbutton
+#   - product_supplier_code_purchase
+#   - purchase_cancel_reason
+#   - purchase_default_terms_conditions
+#   - purchase_order_archive
+#   - purchase_order_line_menu
+#   - purchase_last_price_info
+#   - purchase_advance_payment
+#   - purchase_commercial_partner
+#   - purchase_order_line_stock_available
+#   - purchase_request
+#   - purchase_tag
+
+# Progetti
+https://github.com/OCA/project.git 18.0
+#   - project_parent
+#   - project_pivot
+#   - project_task_add_very_high
+#   - project_task_name_with_id
+#   - project_task_description_template
+#   - project_task_default_stage
+#   - project_timeline
+#   - project_timesheet_time_control
+#   - project_budget
+#   - Dipendenza OCA: account_budget_oca
+
+# Magazzino e logistica
+https://github.com/OCA/product-attribute.git 18.0
+#   - product_attribute_archive
+#   - product_attribute_value_menu
+#   - product_category_active
+#   - product_code_mandatory
+#   - product_code_unique
+#   - product_dimension
+#   - product_logistics_uom
+#   - product_lot_sequence
+
+# Qualità, tracciabilità e QMS
+https://github.com/OCA/quality.git 18.0
+#   - quality_control_oca
+#   - quality_control_mrp_oca
+#   - quality_control_stock_oca
+
+https://github.com/OCA/mgmtsystem.git 18.0
+#   - mgmtsystem_nonconformity_quality_control_oca
+#   - mgmtsystem_hazard
+#   - document_page_environment_manual
+#   - document_page_environmental_aspect
+#   - document_page_work_instruction
+#   - document_page_approval
+#   - mgmtsystem_environment
+#   - mgmtsystem
+#   - mgmtsystem_quality
+#   - mgmtsystem_nonconformity
+#   - mgmtsystem_action
+#   - mgmtsystem_audit
+#   - mgmtsystem_review
+#   - document_page_quality_manual
+
+# MRP e pianificazione produzione
+https://github.com/OCA/manufacture.git 18.0
+#   - mrp_lot_number_propagation
+#   - stock_mrp_traceability_list
+#   - mrp_multi_level
+#   - mrp_multi_level_estimate
+#   - mrp_warehouse_calendar
+#   - mrp_bom_hierarchy
+#   - mrp_bom_tracking
+#   - mrp_bom_note
+#   - mrp_bom_image
+#   - mrp_bom_component_menu
+#   - mrp_propagate_lot_info
+#   - mrp_bom_warn_message_oca
+#   - mrp_bom_location
+#   - mrp_workorder_sequence
+#   - mrp_production_note
+#   - mrp_attachment_mgmt
+#   - mrp_tag
+#   - mrp_sale_info
+#   - mrp_production_back_to_draft
+
+# Manutenzione
+https://github.com/OCA/maintenance.git 18.0
+#   - base_maintenance
+#   - base_maintenance_group
+#   - maintenance_plan
+#   - maintenance_plan_activity
+#   - maintenance_location
+#   - maintenance_equipment_category_hierarchy
+#   - maintenance_equipment_status
+#   - maintenance_equipment_tags
+#   - maintenance_equipment_ref
+#   - maintenance_equipment_sequence
+#   - maintenance_equipment_certification
+#   - maintenance_product
+#   - maintenance_timesheet
+#   - maintenance_timesheet_time_control
+#   - maintenance_request_employee
+#   - maintenance_request_sequence
+#   - maintenance_request_tags
+#   - maintenance_request_purchase
+#   - maintenance_request_repair
+#   - maintenance_project
+
+# Provvigioni / Commissioni
+https://github.com/OCA/commission.git 18.0
+#   - commission_oca
+#   - account_commission_oca
+#   - commission_formula_oca
+#   - hr_commission_oca
+#   - sale_commission_oca
+#   - sale_commission_margin_oca
+#   - sale_commission_oca_product_criteria
+#   - sale_commission_oca_product_criteria_semaphore
+#   - sale_commission_pricelist_oca
+#   - sale_commission_salesman
