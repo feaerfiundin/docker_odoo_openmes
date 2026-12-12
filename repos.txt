@@ -303,3 +303,7 @@ https://github.com/feaerfiundin/OpenMES-Odoo-integration.git 18.0
 # Installazione e configurazione guidata dei moduli
 https://github.com/feaerfiundin/odoo_startup.git 18.0
 #   - startup_setup
+
+# HR / Presenze - timbrature dimenticate, uscita a fine turno, anomalie
+https://github.com/feaerfiundin/hr_attendance_auto_checkout_shift_end.git 18.0
+#   - hr_attendance_auto_checkout_shift_end

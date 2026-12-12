@@ -273,3 +273,10 @@ openmes_connector
 # ============================================================
 # Importa modules.txt in Odoo e installa e configura i moduli uno alla volta.
 startup_setup
+
+# ============================================================
+# HR / PRESENZE
+# ============================================================
+# Uscita automatica a fine turno, timbrature dimenticate, anomalie,
+# scaglioni per straordinari e ritardi.
+hr_attendance_auto_checkout_shift_end
