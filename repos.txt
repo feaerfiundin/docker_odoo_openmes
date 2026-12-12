@@ -296,14 +296,10 @@ https://github.com/OCA/account-payment.git 18.0
 https://github.com/OCA/delivery-carrier.git 18.0
 #   - solo dipendenze
 
-# Integrazioni / MES - fork feaerfiundin: 18.0 = produzione, main = sviluppo
-https://github.com/feaerfiundin/OpenMES-Odoo-integration.git 18.0
-#   - openmes_connector
-
-# Installazione e configurazione guidata dei moduli
-https://github.com/feaerfiundin/odoo_startup.git 18.0
-#   - startup_setup
-
-# HR / Presenze - timbrature dimenticate, uscita a fine turno, anomalie
-https://github.com/feaerfiundin/hr_attendance_auto_checkout_shift_end.git 18.0
-#   - hr_attendance_auto_checkout_shift_end
+# Moduli feaerfiundin: un solo repository per tutti i moduli Odoo
+# (18.0 = produzione, main = sviluppo). I nuovi moduli Odoo vanno aggiunti qui.
+https://github.com/feaerfiundin/odoo-modules.git 18.0
+#   - openmes_connector (integrazione MES, fork di Mes-Open/OpenMES-Odoo-integration)
+#   - startup_setup (installazione e configurazione guidata dei moduli)
+#   - hr_attendance_auto_checkout_shift_end (timbrature dimenticate, uscita a fine turno, anomalie)
+#   - disponibili anche: openmes_costing, report_studio, report_studio_override
